@@ -96,6 +96,7 @@ struct HostPartyTests {
     private func validDraft() -> HostPartyDraft {
         var d = HostPartyDraft()
         d.partyName = "Midnight Frequency"
+        d.description = "Warehouse techno"
         d.category = "Techno"
         d.city = "Pune"
         d.venue = "The Warehouse"
@@ -136,6 +137,12 @@ struct HostPartyTests {
         #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Party name") })
         d = ok; d.description = String(repeating: "x", count: 2001)
         #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Description") })
+        d = ok; d.description = "  "
+        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Description") }, "the server refuses an empty one")
+        d = ok; d.hostName = "A"
+        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Your name") })
+        d = ok; d.phone = "98765.43210"
+        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Contact number") })
         d = ok; d.address = String(repeating: "x", count: 201)
         #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Address") })
         d = ok; d.phone = "12345"
@@ -154,9 +161,9 @@ struct HostPartyTests {
         d.tiers = [.init(name: "Big", price: "100", quantity: "10001")]
         #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Ticket 1: quantity") })
         d.tiers = []
-        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Add 1–6") })
+        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Add 1 to 6") })
         d.tiers = Array(repeating: .init(name: "T", price: "1", quantity: "1"), count: 7)
-        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Add 1–6") })
+        #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Add 1 to 6") })
 
         d = ok; d.day = Calendar.current.startOfDay(for: .now.addingTimeInterval(-2 * 86_400))
         #expect(d.problems(imageCount: 0).contains { $0.hasPrefix("Pick a date") })

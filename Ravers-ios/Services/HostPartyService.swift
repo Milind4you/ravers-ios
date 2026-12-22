@@ -324,29 +324,32 @@ struct HostPartyDraft: Equatable {
     func problems(imageCount: Int, now: Date = .now) -> [String] {
         var out: [String] = []
         let name = Self.trim(partyName).count
-        if !HostPartyLimits.nameRange.contains(name) { out.append("Party name: 2–80 characters.") }
+        if !HostPartyLimits.nameRange.contains(name) { out.append("Party name: 2 to 80 characters.") }
+        if Self.trim(description).isEmpty { out.append("Description: tell people about the party.") }
         if description.count > HostPartyLimits.descriptionMax { out.append("Description: 2,000 characters or fewer.") }
         if !HostPartyLimits.categories.contains(category) { out.append("Pick a category.") }
         let city = Self.trim(city).count
-        if city < 2 || city > HostPartyLimits.cityMax { out.append("City: 2–60 characters.") }
+        if city < 2 || city > HostPartyLimits.cityMax { out.append("City: 2 to 60 characters.") }
         let venue = Self.trim(venue).count
-        if venue < 2 || venue > HostPartyLimits.venueMax { out.append("Venue name: 2–120 characters.") }
+        if venue < 2 || venue > HostPartyLimits.venueMax { out.append("Venue name: 2 to 120 characters.") }
         let address = Self.trim(address).count
         if address < 5 { out.append("Add the full venue address.") }
         if address > HostPartyLimits.addressMax { out.append("Address: 200 characters or fewer.") }
         if startsAt() <= now { out.append("Pick a date and start time in the future.") }
         if imageCount > HostPartyLimits.maxImages { out.append("Up to 6 photos.") }
-        if !HostPartyLimits.tierCount.contains(tiers.count) { out.append("Add 1–6 ticket categories.") }
+        if !HostPartyLimits.tierCount.contains(tiers.count) { out.append("Add 1 to 6 ticket categories.") }
         for (i, t) in tiers.enumerated() {
             let n = Self.trim(t.name).count
             if n < 1 || n > HostPartyLimits.tierNameMax { out.append("Ticket \(i + 1): add a name (up to 40 characters).") }
-            if let p = Int(t.price), HostPartyLimits.priceRange.contains(p) {} else { out.append("Ticket \(i + 1): price ₹0–₹2,00,000.") }
-            if let q = Int(t.quantity), HostPartyLimits.quantityRange.contains(q) {} else { out.append("Ticket \(i + 1): quantity 1–10,000.") }
+            if let p = Int(t.price), HostPartyLimits.priceRange.contains(p) {} else { out.append("Ticket \(i + 1): price ₹0 to ₹2,00,000.") }
+            if let q = Int(t.quantity), HostPartyLimits.quantityRange.contains(q) {} else { out.append("Ticket \(i + 1): quantity 1 to 10,000.") }
         }
-        if Self.trim(hostName).count > HostPartyLimits.hostNameMax { out.append("Your name: 80 characters or fewer.") }
+        let host = Self.trim(hostName).count
+        if host < 2 || host > HostPartyLimits.hostNameMax { out.append("Your name: 2 to 80 characters.") }
         if !Self.validEmail(Self.trim(email)) { out.append("Enter a valid contact email.") }
-        if !HostPartyLimits.phoneLength.contains(Self.trim(phone).count) || Self.trim(phone).filter(\.isNumber).count < 6 {
-            out.append("Contact number: 6–20 characters.")
+        if !HostPartyLimits.phoneLength.contains(Self.trim(phone).count) || Self.trim(phone).filter(\.isNumber).count < 6
+            || Self.trim(phone).range(of: #"^[0-9+ -]+$"#, options: .regularExpression) == nil {
+            out.append("Contact number: 6 to 20 digits, spaces, + or -.")
         }
         if extraInfo.count > HostPartyLimits.extraInfoMax { out.append("Additional info: 1,000 characters or fewer.") }
         return out
@@ -412,7 +415,7 @@ enum HostPartyError: LocalizedError, Equatable {
     static func fieldLabel(_ field: String) -> String {
         let base = field.split(separator: ".").first.map(String.init) ?? field
         switch base {
-        case "party_name": return "the party name (2–80 characters)"
+        case "party_name": return "the party name (2 to 80 characters)"
         case "description": return "the description (up to 2,000 characters)"
         case "category": return "the category"
         case "city": return "the city"
@@ -421,9 +424,9 @@ enum HostPartyError: LocalizedError, Equatable {
         case "starts_at": return "the date and start time (it must be in the future)"
         case "ends_at": return "the end time"
         case "image_paths", "images": return "the photos (up to 6)"
-        case "tiers": return "the ticket categories (1–6, price ₹0–₹2,00,000, quantity 1–10,000)"
+        case "tiers": return "the ticket categories (1 to 6, price ₹0 to ₹2,00,000, quantity 1 to 10,000)"
         case "email": return "the contact email"
-        case "phone": return "the contact number (6–20 characters)"
+        case "phone": return "the contact number (6 to 20 characters)"
         case "host_name": return "your name"
         case "extra_info": return "the additional info"
         case "p_note", "note": return "the reason (up to 1,000 characters)"

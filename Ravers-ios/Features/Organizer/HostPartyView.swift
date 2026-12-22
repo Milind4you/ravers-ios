@@ -457,7 +457,7 @@ private struct MyRequestCard: View {
         let prices = request.tiers.map(\.price)
         var s = "\(n) ticket \(n == 1 ? "category" : "categories") · \(Fmt.number(request.ticketCount)) tickets"
         if let lo = prices.min(), let hi = prices.max() {
-            s += lo == hi ? " · \(Fmt.rupees(lo))" : " · \(Fmt.rupees(lo))–\(Fmt.rupees(hi))"
+            s += lo == hi ? " · \(Fmt.rupees(lo))" : " · \(Fmt.rupees(lo)) to \(Fmt.rupees(hi))"
         }
         return s
     }

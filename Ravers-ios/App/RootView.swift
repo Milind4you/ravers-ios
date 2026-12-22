@@ -134,8 +134,8 @@ private struct AuthenticatedAppView: View {
             .task { guard guest == nil else { return }; await organizer.refreshRole() }
             .task { guard guest == nil else { return }; await profile.load() }
             .task { guard guest == nil else { return }; await vault.load(); await recheckPayments() }
-            .task { guard guest == nil else { return }; matches.attach(nearby); await matches.load(); await matches.syncNearby() }
-            .task { if guest == nil { auth.beforeSignOut = { [squads] in await squads.signOut() } } }
+            .task { guard guest == nil else { return }; matches.attach(nearby); if let mesh = squads.offline?.mesh { nearby.attach(mesh) }; await matches.load(); await matches.syncNearby() }
+            .task { if guest == nil { auth.beforeSignOut = { [squads, nearby] in nearby.stop(); await squads.signOut() } } }
             .task { guard guest == nil else { return }; squads.setActive(scenePhase == .active); await squads.run() }
             .onChange(of: scenePhase) { _, phase in
                 guard guest == nil else { return }

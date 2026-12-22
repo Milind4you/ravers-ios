@@ -22,6 +22,8 @@ nonisolated enum OfflineGroupProtocol {
     static let chunkType: UInt8 = 0x26
     /// "Send me these pieces".
     static let wantType: UInt8 = 0x27
+    /// Nearby Partner (NearbyChannel.swift): for the phone at the other end of the link only.
+    static let nearbyType: UInt8 = 0x2A
     static let chunkBytes = 4096
     static let maxChunks = 64
     /// Largest photo or voice note that goes over Bluetooth.

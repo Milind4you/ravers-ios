@@ -36,6 +36,11 @@ struct NearbyPartnerSection: View {
                     Text(problem).rvStyle(RvType.bodyS).foregroundStyle(Rv.redText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if nearby.bluetooth != .ready {
+                    Text(nearby.bluetooth == .off ? "Turn on Bluetooth to find Android phones too." : "Allow Bluetooth for Ravers in Settings to find Android phones too.")
+                        .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if nearby.ravers.isEmpty {
                     searching
                 } else {

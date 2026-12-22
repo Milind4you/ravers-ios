@@ -10,7 +10,7 @@ import Compression
 import CryptoKit
 import Foundation
 
-/// One packet as it travels. RAVERS sends only group messages and fragments of them.
+/// One packet as it travels: group chat, Nearby Partner, and fragments of them.
 nonisolated struct MeshPacket: Equatable {
     static let fragment: UInt8 = 0x20
     private static let maxPayload = 128 * 1024
@@ -155,6 +155,16 @@ extension OfflineMeshRadio {
 
 nonisolated enum OfflineRadioAccess { case ready, notAllowed, off }
 
+/// Nearby Partner on the same radio. Its packets go to one phone and are never kept or passed on.
+@MainActor
+protocol OfflineMeshNearby: AnyObject {
+    func meshConnected(_ link: String)
+    func meshDisconnected(_ link: String)
+    func meshReceived(_ payload: [UInt8], _ link: String)
+    /// About once a second.
+    func meshTick()
+}
+
 @MainActor
 final class OfflineMesh {
     /// A fresh group packet arrived (not yet decrypted): payload, packet time, hops left.
@@ -169,11 +179,18 @@ final class OfflineMesh {
     func askForBluetooth() { radio?.ask() }
     func accessChanged() { onPhonesChanged?() }
 
+    /// Group chat is on. Nearby Partner can have the radio on without it.
     private(set) var isRunning = false
-    private(set) var links: Set<String> = []
+    /// The phones group chat can use now.
+    var links: Set<String> { isRunning ? phones : [] }
+    private var phones: Set<String> = []
+    private weak var nearby: OfflineMeshNearby?
+    private var nearbyOn = false
 
-    /// Group messages, and pieces of files and requests for them, which go to one phone and are never relayed as they are.
-    nonisolated static let types: Set<UInt8> = [OfflineGroupProtocol.packetType, OfflineGroupProtocol.chunkType, OfflineGroupProtocol.wantType]
+    /// Group messages, and pieces of files, requests for them and Nearby Partner, which go to one phone and are never
+    /// relayed as they are.
+    nonisolated static let types: Set<UInt8> = [OfflineGroupProtocol.packetType, OfflineGroupProtocol.chunkType,
+                                                OfflineGroupProtocol.wantType, OfflineGroupProtocol.nearbyType]
     let media = OfflineMeshMedia()
     private var ticking: Task<Void, Never>?
 
@@ -201,22 +218,66 @@ final class OfflineMesh {
     func start() {
         guard !isRunning else { return }
         isRunning = true
+        radioOn()
+        guard !phones.isEmpty else { return }
+        for link in phones { handOver(to: link) }
+        onPhonesChanged?()
+    }
+
+    private func radioOn() {
+        guard ticking == nil else { return }
         radio?.start()
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                self?.media.tick()
+                guard let self else { return }
+                self.tick()
             }
         }
     }
 
+    private func tick() {
+        if isRunning { media.tick() }
+        guard nearbyOn else { return }
+        if let nearby { nearby.meshTick() } else { stopNearby() }
+    }
+
+    private func radioOffIfUnused() {
+        guard !isRunning, !nearbyOn else { return }
+        ticking?.cancel()
+        ticking = nil
+        radio?.stop()
+        phones = []
+    }
+
+    // MARK: Nearby Partner
+
+    func startNearby(_ ear: OfflineMeshNearby) {
+        nearby = ear
+        nearbyOn = true
+        radioOn()
+        phones.forEach(ear.meshConnected)
+    }
+
+    func stopNearby() {
+        guard nearbyOn else { return }
+        nearbyOn = false
+        nearby = nil
+        radioOffIfUnused()
+    }
+
+    /// False when that phone is out of reach.
+    func sendNearby(_ payload: [UInt8], _ link: String) -> Bool {
+        guard nearbyOn, phones.contains(link), payload.count <= Int(UInt16.max) else { return false }
+        transmit(MeshPacket(type: OfflineGroupProtocol.nearbyType, ttl: 1, timestampMs: nowMs, sender: sender, payload: payload), on: link)
+        return true
+    }
+
     func stop() {
         guard isRunning else { return }
-        isRunning = false
-        ticking?.cancel()
-        radio?.stop()
         let gone = links
-        links = []
+        isRunning = false
+        radioOffIfUnused()
         gone.forEach(media.disconnected)
         onPhonesChanged?()
     }
@@ -241,19 +302,27 @@ final class OfflineMesh {
 
     func connected(_ link: String) {
         onWake?()
-        guard isRunning, links.insert(link).inserted else { return }
-        prune()
-        for s in stored { transmit(s.packet, on: link) }
-        media.connected()
+        guard isRunning || nearbyOn, phones.insert(link).inserted else { return }
+        nearby?.meshConnected(link)
+        guard isRunning else { return }
+        handOver(to: link)
         onPhonesChanged?()
     }
 
+    private func handOver(to link: String) {
+        prune()
+        for s in stored { transmit(s.packet, on: link) }
+        media.connected()
+    }
+
     func disconnected(_ link: String) {
-        if links.remove(link) != nil { media.disconnected(link); onPhonesChanged?() }
+        guard phones.remove(link) != nil else { return }
+        nearby?.meshDisconnected(link)
+        if isRunning { media.disconnected(link); onPhonesChanged?() }
     }
 
     func received(_ bytes: [UInt8], on link: String) {
-        guard isRunning, let raw = MeshPacket(bytes) else { return }
+        guard isRunning || nearbyOn, let raw = MeshPacket(bytes) else { return }
         let now = nowMs
         let packet: MeshPacket
         if raw.type == MeshPacket.fragment {
@@ -263,6 +332,11 @@ final class OfflineMesh {
         guard Self.types.contains(packet.type), packet.ttl <= OfflineGroupProtocol.maxTTL,
               packet.timestampMs >= now - OfflineGroupProtocol.maxAgeMs,
               packet.timestampMs <= now + OfflineGroupProtocol.maxSkewMs else { return }
+        if packet.type == OfflineGroupProtocol.nearbyType {
+            if packet.ttl <= 1 { nearby?.meshReceived(packet.payload, link) }
+            return
+        }
+        guard isRunning else { return }
         if packet.type != OfflineGroupProtocol.packetType {
             media.received(type: packet.type, payload: packet.payload, ttl: packet.ttl, link: link)
             return
@@ -288,7 +362,8 @@ final class OfflineMesh {
 
     private func transmit(_ packet: MeshPacket, on link: String) {
         guard let radio else { return }
-        radio.send(packet.frames(limit: radio.limit(link)), on: link, media: packet.type == OfflineGroupProtocol.chunkType)
+        radio.send(packet.frames(limit: radio.limit(link)), on: link,
+                   media: packet.type == OfflineGroupProtocol.chunkType || packet.type == OfflineGroupProtocol.nearbyType)
     }
 
     private func keep(_ packet: MeshPacket) {

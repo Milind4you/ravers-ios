@@ -1,8 +1,10 @@
 //
 //  NearbyPartnerService.swift
-//  Partner without internet: finds other Ravers phones close by over Wi-Fi and Bluetooth
-//  (Apple MultipeerConnectivity, which needs no internet or router), swaps a small profile card,
-//  passes likes, and carries chat messages phone to phone.
+//  Partner without internet: finds other Ravers phones close by, swaps a small profile card, passes likes,
+//  and carries chat messages phone to phone. Two ways, used at the same time:
+//    * other iPhones over Wi-Fi and Bluetooth (Apple MultipeerConnectivity, no internet or router needed);
+//    * iPhones and Android phones over the Bluetooth radio offline group chat uses (NearbyChannel.swift).
+//  Android's twin is NearbyPartnerService.kt; change both together.
 //
 //  Privacy and safety
 //    * Identity is proven, not claimed (NearbyIdentity.swift): on connect each phone sends a random
@@ -13,7 +15,8 @@
 //      stranger can't pose as a match to read or write that chat.
 //    * Off until the person turns on "Visible nearby". Only signed-in adults reach Partner (age gate).
 //    * The Bonjour name is a random code made fresh each launch, never the person's name or id.
-//    * Sessions are encrypted (MCEncryptionPreference.required).
+//    * Both ways are encrypted (MCEncryptionPreference.required; fresh keys per link over Bluetooth). Over
+//      Bluetooth the hello is signed over the link's own proof, so it needs no challenge message.
 //    * Only name, city, music taste, a short bio and a small photo are shared. No email, phone or location.
 //    * Anyone blocked here or through Report & block is ignored and disconnected.
 //    * Name, photo and taste on a nearby card are what the other phone says about itself; for someone
@@ -142,6 +145,12 @@ enum ChatLink: Equatable {
     }
 }
 
+/// One connection to one phone. The same person can be on more than one.
+enum NearbyLink: Hashable {
+    case wifi(MCPeerID)
+    case bluetooth(String)
+}
+
 @MainActor
 @Observable
 final class NearbyPartnerService: NSObject {
@@ -153,6 +162,8 @@ final class NearbyPartnerService: NSObject {
     private(set) var isRunning = false
     private(set) var problem: String?
     private(set) var ledger = NearbyLedger()
+    /// Whether Bluetooth can be used, which Android phones need.
+    private(set) var bluetooth = OfflineRadioAccess.ready
 
     /// Persisted per account. Turning it on starts advertising and browsing.
     var isVisible: Bool {
@@ -185,16 +196,33 @@ final class NearbyPartnerService: NSObject {
     @ObservationIgnored private var advertiser: MCNearbyServiceAdvertiser?
     @ObservationIgnored private var browser: MCNearbyServiceBrowser?
     @ObservationIgnored private var sessions: [MCPeerID: MCSession] = [:]
-    @ObservationIgnored private var peerUser: [MCPeerID: String] = [:]
+    private struct Peer {
+        /// What their hello must be signed over, and what mine is.
+        var sentNonce: String?
+        var theirNonce: String?
+        /// Who they proved to be, and with which key.
+        var uid: String?
+        var key: String?
+        /// Over Bluetooth, a phone that failed a check is not read again until it connects again.
+        var refused = false
+    }
+    @ObservationIgnored private var peers: [NearbyLink: Peer] = [:]
+    @ObservationIgnored private weak var mesh: OfflineMesh?
+    @ObservationIgnored private let usesWifi: Bool
+    @ObservationIgnored private lazy var channel = NearbyChannel(
+        write: { [weak self] in self?.mesh?.sendNearby($0, $1) ?? false },
+        onOpen: { [weak self] in self?.opened($0, proof: $1) },
+        onData: { [weak self] in self?.received($1, from: .bluetooth($0)) },
+        onClosed: { [weak self] in self?.disconnected(.bluetooth($0)) })
     @ObservationIgnored private var card = NearbyEnvelope(kind: .hello)
+    /// Bluetooth is slower, so the photo that goes over it is smaller.
+    @ObservationIgnored private var smallPhoto: Data?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private let identity: NearbySigning
-    /// The challenge I sent each phone, the one each phone sent me, and each phone's proven key.
-    @ObservationIgnored private var sentNonce: [MCPeerID: String] = [:]
-    @ObservationIgnored private var theirNonce: [MCPeerID: String] = [:]
-    @ObservationIgnored private var peerKey: [MCPeerID: String] = [:]
 
-    init(userID: UUID, identity: NearbySigning? = nil) {
+    /// `wifi` is false in tests of the Bluetooth way.
+    init(userID: UUID, identity: NearbySigning? = nil, wifi: Bool = true) {
+        usesWifi = wifi
         self.userID = userID.uuidString.lowercased()
         self.identity = identity ?? NearbyDeviceKey.load(userID: userID.uuidString.lowercased())
         card.uid = self.userID
@@ -213,6 +241,20 @@ final class NearbyPartnerService: NSObject {
         if isVisible { start() }
     }
 
+    /// The Bluetooth radio shared with offline group chat.
+    func attach(_ mesh: OfflineMesh) {
+        guard self.mesh !== mesh else { return }
+        self.mesh = mesh
+        if isRunning { startBluetooth() }
+    }
+
+    private func startBluetooth() {
+        guard let mesh else { return }
+        channel.start()
+        mesh.startNearby(self)
+        bluetooth = mesh.access
+    }
+
     // MARK: - My card
 
     /// The card other phones see. Call when the profile loads or changes.
@@ -224,43 +266,49 @@ final class NearbyPartnerService: NSObject {
                               bio: String(profile.personality.prefix(120)),
                               genres: Array(profile.genres.prefix(6)),
                               artists: Array(profile.favoriteArtists.prefix(6)),
-                              photo: profile.primaryPhoto.flatMap(Self.thumbnail))
-        for (peer, nonce) in theirNonce { sendHello(answering: nonce, to: peer) }
+                              photo: profile.primaryPhoto.flatMap { Self.thumbnail($0, side: 220, quality: [0.6], max: 60_000) })
+        smallPhoto = profile.primaryPhoto.flatMap { Self.thumbnail($0, side: 160, quality: [0.6, 0.45, 0.3], max: 12_000) }
+        for link in peers.keys { sendHello(to: link) }
     }
 
-    private func sendHello(answering nonce: String, to peer: MCPeerID) {
+    private func sendHello(to link: NearbyLink) {
+        guard let peer = peers[link], !peer.refused, let nonce = peer.theirNonce else { return }
         var hello = card
+        if case .bluetooth = link { hello.photo = smallPhoto }
         hello.pk = identity.publicKey
         guard let sig = identity.sign(hello.helloText(nonce: nonce)) else { return }
         hello.sig = sig
-        send(hello, to: peer)
+        send(hello, to: link)
     }
 
-    private func sendLike(to uid: String, via peer: MCPeerID) {
+    private func sendLike(to uid: String, via link: NearbyLink) {
         var like = NearbyEnvelope(kind: .like, uid: userID, to: uid)
         guard let sig = identity.sign(like.likeText()) else { return }
         like.sig = sig
-        send(like, to: peer)
+        send(like, to: link)
     }
 
-    private static func thumbnail(_ data: Data) -> Data? {
+    private static func thumbnail(_ data: Data, side: CGFloat, quality: [CGFloat], max most: Int) -> Data? {
         guard let image = UIImage(data: data) else { return nil }
-        let side: CGFloat = 220
         let scale = min(1, side / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
         let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        return small.jpegData(compressionQuality: 0.6).flatMap { $0.count <= 60_000 ? $0 : nil }
+        for q in quality { if let jpeg = small.jpegData(compressionQuality: q), jpeg.count <= most { return jpeg } }
+        return nil
     }
 
     // MARK: - Start and stop
 
     func start() {
         #if targetEnvironment(simulator)
-        problem = "Nearby works between two real iPhones. The Simulator can't use Bluetooth."
+        problem = "Nearby works between two real phones. The Simulator can't use Bluetooth."
         #endif
         guard !isRunning else { return }
+        isRunning = true
+        startBluetooth()
+        guard usesWifi else { return }
         let advertiser = MCNearbyServiceAdvertiser(peer: me, discoveryInfo: ["v": "1"], serviceType: Self.serviceType)
         advertiser.delegate = self
         advertiser.startAdvertisingPeer()
@@ -269,7 +317,6 @@ final class NearbyPartnerService: NSObject {
         browser.startBrowsingForPeers()
         self.advertiser = advertiser
         self.browser = browser
-        isRunning = true
     }
 
     func stop() {
@@ -279,10 +326,9 @@ final class NearbyPartnerService: NSObject {
         browser = nil
         sessions.values.forEach { $0.disconnect() }
         sessions = [:]
-        peerUser = [:]
-        sentNonce = [:]
-        theirNonce = [:]
-        peerKey = [:]
+        peers = [:]
+        channel.stop()
+        if isRunning { mesh?.stopNearby() }
         ravers = []
         isRunning = false
     }
@@ -296,7 +342,7 @@ final class NearbyPartnerService: NSObject {
 
     /// True when a chat with this person can go phone to phone right now (proven and allowed).
     func isConnected(_ uid: String) -> Bool {
-        peer(for: uid) != nil && canChat?(uid, isVerified(uid)) == true
+        link(for: uid) != nil && canChat?(uid, isVerified(uid)) == true
     }
 
     func isVerified(_ uid: String) -> Bool { ravers.first { $0.id == uid }?.verified ?? false }
@@ -305,7 +351,7 @@ final class NearbyPartnerService: NSObject {
         guard !ledger.blocked.contains(uid) else { return }
         ledger.likesSent.insert(uid)
         ledger.unsyncedLikes.insert(uid)
-        if let peer = peer(for: uid) { sendLike(to: uid, via: peer) }
+        if let link = link(for: uid) { sendLike(to: uid, via: link) }
         if let raver = ravers.first(where: { $0.id == uid }) { ledger.profiles[uid] = raver.profile }
         checkMatch(uid)
         saveLedger()
@@ -318,13 +364,13 @@ final class NearbyPartnerService: NSObject {
 
     /// Sends a chat message phone to phone. True when it went out over the nearby link.
     func send(_ text: String, id: String, to uid: String, at date: Date) -> Bool {
-        guard let peer = peer(for: uid), canChat?(uid, isVerified(uid)) == true else { return false }
+        guard let link = link(for: uid), canChat?(uid, isVerified(uid)) == true else { return false }
         // Whole seconds, so both phones sign and check the same time.
         let at = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down))
         var message = NearbyEnvelope(kind: .message, uid: userID, id: id.lowercased(), text: text, at: at, to: uid)
         guard let sig = identity.sign(message.messageText()) else { return false }
         message.sig = sig
-        guard send(message, to: peer) else { return false }
+        guard send(message, to: link) else { return false }
         append(ChatMessage(id: id, raverID: uid, text: text, isMine: true, sentAt: date), for: uid)
         ledger.unsyncedMine.insert(id.lowercased())
         saveLedger()
@@ -342,8 +388,7 @@ final class NearbyPartnerService: NSObject {
         ledger.messages[uid] = nil
         ledger.likesSent.remove(uid)
         ledger.unsyncedLikes.remove(uid)
-        if let peer = peer(for: uid) { sessions[peer]?.disconnect() }
-        ravers.removeAll { $0.id == uid }
+        drop(uid)
         saveLedger()
     }
 
@@ -378,15 +423,11 @@ final class NearbyPartnerService: NSObject {
                     onImpostor?(uid)
                 }
             }
-            for (peer, who) in peerUser where who == uid {
-                guard let key = peerKey[peer] else { continue }
-                if real.contains(key) {
-                    if let i = ravers.firstIndex(where: { $0.id == uid }) { ravers[i].verified = true }
-                } else {
-                    sessions[peer]?.disconnect()
-                    ravers.removeAll { $0.id == uid }
-                }
-            }
+            let theirs = peers.values.filter { $0.uid == uid }
+            guard !theirs.isEmpty else { continue }
+            if theirs.allSatisfy({ real.contains($0.key ?? "") }) {
+                if let i = ravers.firstIndex(where: { $0.id == uid }) { ravers[i].verified = true }
+            } else { drop(uid) }
         }
         saveLedger()
     }
@@ -408,15 +449,44 @@ final class NearbyPartnerService: NSObject {
         if cameBack { onOnline?() }
     }
 
-    private func peer(for uid: String) -> MCPeerID? {
-        peerUser.first { $0.value == uid && peerKey[$0.key] != nil
-            && sessions[$0.key]?.connectedPeers.contains($0.key) == true }?.key
+    /// The best open connection to someone: Wi-Fi when there is one, it's faster.
+    private func link(for uid: String) -> NearbyLink? {
+        let open = peers.filter { $0.value.uid == uid && $0.value.key != nil && isOpen($0.key) }.keys
+        return open.first { if case .wifi = $0 { true } else { false } } ?? open.first
+    }
+
+    private func isOpen(_ link: NearbyLink) -> Bool {
+        switch link {
+        case .wifi(let peer): sessions[peer]?.connectedPeers.contains(peer) == true
+        case .bluetooth: true   // forgotten as soon as it closes
+        }
     }
 
     @discardableResult
-    private func send(_ envelope: NearbyEnvelope, to peer: MCPeerID) -> Bool {
-        guard let session = sessions[peer], let data = try? envelope.encoded() else { return false }
-        do { try session.send(data, toPeers: [peer], with: .reliable); return true } catch { return false }
+    private func send(_ envelope: NearbyEnvelope, to link: NearbyLink) -> Bool {
+        guard let data = try? envelope.encoded() else { return false }
+        switch link {
+        case .wifi(let peer):
+            guard let session = sessions[peer] else { return false }
+            do { try session.send(data, toPeers: [peer], with: .reliable); return true } catch { return false }
+        case .bluetooth(let id): return channel.send(data, id)
+        }
+    }
+
+    /// A phone that failed a check.
+    private func refuse(_ link: NearbyLink) {
+        switch link {
+        case .wifi(let peer): sessions[peer]?.disconnect()
+        case .bluetooth:
+            peers[link]?.refused = true
+            peers[link]?.uid = nil
+            peers[link]?.key = nil
+        }
+    }
+
+    private func drop(_ uid: String) {
+        for (link, peer) in peers where peer.uid == uid { refuse(link) }
+        ravers.removeAll { $0.id == uid }
     }
 
     private func checkMatch(_ uid: String) {
@@ -445,22 +515,27 @@ final class NearbyPartnerService: NSObject {
         return session
     }
 
-    /// A phone joined: challenge it to prove who it is. Internal (not private) so tests can play the other phone.
+    /// An iPhone joined: challenge it to prove who it is. Internal (not private) so tests can play the other phone.
     func connected(_ peer: MCPeerID) {
         let nonce = NearbyProof.nonce()
-        sentNonce[peer] = nonce
-        send(NearbyEnvelope(kind: .challenge, nonce: nonce), to: peer)
+        peers[.wifi(peer), default: Peer()].sentNonce = nonce
+        send(NearbyEnvelope(kind: .challenge, nonce: nonce), to: .wifi(peer))
     }
 
     /// The challenge sent to a phone (tests sign against it).
-    func challenge(for peer: MCPeerID) -> String? { sentNonce[peer] }
+    func challenge(for peer: MCPeerID) -> String? { peers[.wifi(peer)]?.sentNonce }
 
-    fileprivate func disconnected(_ peer: MCPeerID) {
-        sessions[peer] = nil
-        sentNonce[peer] = nil
-        theirNonce[peer] = nil
-        peerKey[peer] = nil
-        if let uid = peerUser.removeValue(forKey: peer), let i = ravers.firstIndex(where: { $0.id == uid }) {
+    /// A Bluetooth link is ready, maybe for the second time. Both hellos on it are signed over the same proof.
+    private func opened(_ id: String, proof: String) {
+        let link = NearbyLink.bluetooth(id)
+        if peers[link]?.sentNonce != proof { peers[link] = Peer(sentNonce: proof, theirNonce: proof) }
+        sendHello(to: link)
+    }
+
+    private func disconnected(_ link: NearbyLink) {
+        if case .wifi(let peer) = link { sessions[peer] = nil }
+        guard let uid = peers.removeValue(forKey: link)?.uid, !peers.values.contains(where: { $0.uid == uid }) else { return }
+        if let i = ravers.firstIndex(where: { $0.id == uid }) {
             ravers[i].connected = false
             ravers[i].lastSeen = .now
             // Keep people briefly so the list doesn't flicker when a link drops and comes back.
@@ -472,29 +547,34 @@ final class NearbyPartnerService: NSObject {
     }
 
     /// Internal (not private) so tests can play the other phone.
-    func received(_ data: Data, from peer: MCPeerID) {
-        guard let envelope = NearbyEnvelope.decode(data) else { return }
+    func received(_ data: Data, from peer: MCPeerID) { received(data, from: .wifi(peer)) }
+
+    private func received(_ data: Data, from link: NearbyLink) {
+        let peer = peers[link] ?? Peer()
+        guard !peer.refused, let envelope = NearbyEnvelope.decode(data) else { return }
         switch envelope.kind {
         case .challenge:
-            guard let nonce = envelope.nonce, (16...64).contains(nonce.count) else { return }
-            theirNonce[peer] = nonce
-            sendHello(answering: nonce, to: peer)
+            guard case .wifi = link, let nonce = envelope.nonce, (16...64).contains(nonce.count) else { return }
+            peers[link, default: Peer()].theirNonce = nonce
+            sendHello(to: link)
         case .hello:
-            // Must be signed over the challenge I sent this phone, by a key that belongs to the claimed account.
+            // Must be signed over what this connection asks for, by a key that belongs to the claimed account.
             guard let uid = envelope.uid?.lowercased(), UUID(uuidString: uid) != nil, uid != userID,
-                  !ledger.blocked.contains(uid), let key = envelope.pk, let nonce = sentNonce[peer],
-                  peerUser[peer] == nil || peerUser[peer] == uid,
-                  NearbyProof.verify(envelope.helloText(nonce: nonce), signature: envelope.sig, publicKey: key) else {
-                sessions[peer]?.disconnect(); return
-            }
+                  !ledger.blocked.contains(uid), let key = envelope.pk, let nonce = peer.sentNonce,
+                  peer.uid == nil || peer.uid == uid,
+                  NearbyProof.verify(envelope.helloText(nonce: nonce), signature: envelope.sig, publicKey: key) else { return refuse(link) }
             let trust = trust(uid, key: key)
-            guard trust != .rejected else { sessions[peer]?.disconnect(); return }
-            // The challenge stays valid for this connection only (a profile change re-sends the hello).
-            peerUser[peer] = uid
-            peerKey[peer] = key
+            guard trust != .rejected else { return refuse(link) }
+            // The proof stays valid for this connection only (a profile change re-sends the hello).
+            peers[link]?.uid = uid
+            peers[link]?.key = key
             if trust == .unverified { saveLedger(); if isOnline { onNeedKeys?() } }
+            // The photo that came over Wi-Fi is the better one.
+            var photo: String?
+            if case .bluetooth = link, case .wifi? = self.link(for: uid) { photo = ravers.first { $0.id == uid }?.profile.imageName }
+            photo = photo ?? savePhoto(envelope.photo, uid: uid)
             let profile = RaverProfile(id: uid, name: clean(envelope.name, 40) ?? "Raver", age: 0, distanceKm: 0,
-                                       imageName: savePhoto(envelope.photo, uid: uid) ?? "",
+                                       imageName: photo ?? "",
                                        genres: (envelope.genres ?? []).prefix(6).compactMap { clean($0, 30) },
                                        artists: (envelope.artists ?? []).prefix(6).compactMap { clean($0, 40) },
                                        anthem: "", bio: clean(envelope.bio, 120) ?? "", city: clean(envelope.city, 40))
@@ -503,16 +583,16 @@ final class NearbyPartnerService: NSObject {
             ravers.sort { $0.profile.name < $1.profile.name }
             if ledger.matchedAt[uid] != nil { ledger.profiles[uid] = profile; saveLedger() }
             // Tell them again in case they missed our like while apart.
-            if ledger.likesSent.contains(uid) { sendLike(to: uid, via: peer) }
+            if ledger.likesSent.contains(uid) { sendLike(to: uid, via: link) }
         case .like:
-            guard let uid = peerUser[peer], let key = peerKey[peer], !ledger.blocked.contains(uid),
+            guard let uid = peer.uid, let key = peer.key, !ledger.blocked.contains(uid),
                   envelope.uid?.lowercased() == uid, envelope.to?.lowercased() == userID,
                   NearbyProof.verify(envelope.likeText(), signature: envelope.sig, publicKey: key) else { return }
             ledger.likesReceived.insert(uid)
             checkMatch(uid)
             saveLedger()
         case .message:
-            guard let uid = peerUser[peer], let key = peerKey[peer], !ledger.blocked.contains(uid),
+            guard let uid = peer.uid, let key = peer.key, !ledger.blocked.contains(uid),
                   envelope.uid?.lowercased() == uid, envelope.to?.lowercased() == userID,
                   NearbyProof.verify(envelope.messageText(), signature: envelope.sig, publicKey: key),
                   canChat?(uid, isVerified(uid)) == true,
@@ -552,6 +632,18 @@ final class NearbyPartnerService: NSObject {
     }
 }
 
+// MARK: - From the Bluetooth radio
+
+extension NearbyPartnerService: OfflineMeshNearby {
+    func meshConnected(_ link: String) { channel.connected(link) }
+    func meshDisconnected(_ link: String) { channel.disconnected(link) }
+    func meshReceived(_ payload: [UInt8], _ link: String) { channel.received(payload, link) }
+    func meshTick() {
+        channel.tick()
+        if let now = mesh?.access, now != bluetooth { bluetooth = now }
+    }
+}
+
 // MARK: - Multipeer delegates (called off the main thread)
 
 extension NearbyPartnerService: MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate, MCSessionDelegate {
@@ -587,7 +679,7 @@ extension NearbyPartnerService: MCNearbyServiceAdvertiserDelegate, MCNearbyServi
         Task { @MainActor in
             switch state {
             case .connected: self.connected(peerID)
-            case .notConnected: self.disconnected(peerID)
+            case .notConnected: self.disconnected(.wifi(peerID))
             case .connecting: break
             @unknown default: break
             }

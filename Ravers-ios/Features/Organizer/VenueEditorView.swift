@@ -3,7 +3,7 @@ import SwiftUI
 /*
  * The party editor's Venue step, a port of Android features/organizer/VenueEditorView.kt: room size, a top-down
  * floor map with a 1 m grid where the selected zone is dragged and resized, a zone sheet, and a live 3D preview
- * (the party page's StageView). The geometry rules live in VenueEditing.swift; the map shows a gesture locally
+ * (the party page's VenueScene). The geometry rules live in VenueEditing.swift; the map shows a gesture locally
  * and commits it to the draft when the finger lifts, so the 3D preview redraws once per gesture.
  */
 
@@ -176,11 +176,13 @@ private struct PlanEditor: View {
                 }
                 .scrollIndicators(.hidden)
                 SectionHeader("3D preview")
-                if let zone = plan.zone(selected) ?? plan.zone(plan.defaultZone) ?? plan.zones.first {
-                    Text("The stage from \(zone.name.isEmpty ? "this zone" : zone.name). Pick another zone to move the camera.")
-                        .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                    StageView(plan: plan, zone: zone)
-                }
+                Text(plan.zone(selected).map { "The stage from \($0.name.isEmpty ? "this zone" : $0.title). Pick another zone to move the camera." }
+                     ?? "How ravers will see your room. Tap a zone to stand in it.")
+                    .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                VenueScene(plan: plan, selectedZoneID: selected,
+                           theme: VenueSceneData.theme(id: draft.id, name: draft.name, artists: draft.lineup.map(\.artist)),
+                           onSelect: { selectedID = $0.isEmpty ? nil : $0 })
             }
             .sheet(item: $sheet) { ref in
                 ZoneSheet(draft: $draft, zoneID: ref.id, enabled: enabled,

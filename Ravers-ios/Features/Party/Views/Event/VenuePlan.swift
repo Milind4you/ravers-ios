@@ -1,6 +1,6 @@
 //
 //  VenuePlan.swift
-//  The room plan behind the event page's "VENUE MAP" (Android VenueZones.kt + StageCamera.kt).
+//  The room plan behind the event page's "VENUE MAP" (Android VenueZones.kt).
 //  x runs across the room (0 = centre of the stage), z runs away from the stage front (0 = stage lip,
 //  negative = on stage), y is up. The map and the 3D view share it.
 //
@@ -85,15 +85,19 @@ struct VenueZone: Codable, Hashable, Identifiable {
         return Color(hex: UInt32(raw, radix: 16) ?? 0xF2051F)
     }
 
+    /// "Front pit" for a name saved in capitals; a name with small letters stays as typed (Android zoneTitle).
+    var title: String {
+        if name.contains(where: \.isLowercase) { return name }
+        let low = name.lowercased()
+        return (low.prefix(1).uppercased() + low.dropFirst()).replacingOccurrences(of: #"\bvip\b"#, with: "VIP", options: [.regularExpression, .caseInsensitive])
+    }
+
     /// "1–8 M" from the stage lip.
     var distanceLabel: String {
         let near = max(0, Int(area.z0.rounded()))
         let far = Int(area.z1.rounded())
         return "\(near)–\(far) M"
     }
-
-    /// The preview camera: at the back of the zone, raised above head height so the crowd reads as a field.
-    var eye: V3 { V3(area.cx, elevation + 4.6, area.z1 - 1) }
 }
 
 struct VenuePlan: Codable, Hashable {
@@ -158,7 +162,8 @@ enum VenueZoneColors {
 }
 
 extension VenuePlan {
-    /// One warehouse-style room: stage, front pit, main floor, raised VIP deck. The plan for a party that has none.
+    /// One warehouse-style room: stage, front pit, main floor, raised VIP deck. The sample the party editor
+    /// starts a new map from. A party without a saved plan shows no map.
     static let warehouseRoom = VenuePlan(
         minX: -20, maxX: 20, minZ: -7, maxZ: 32,
         stage: VenueArea(x0: -9, z0: -6, x1: 9, z1: 0),
@@ -206,106 +211,23 @@ enum VenuePlanLoader {
 
     private static var cache: [String: VenuePlan] = [:]
 
-    /// What the page shows before (or without) the server's answer.
-    static func cached(_ eventID: String) -> VenuePlan { cache[eventID] ?? .warehouseRoom }
+    /// What the page shows before the server's answer.
+    static func cached(_ eventID: String) -> VenuePlan? { cache[eventID] }
 
-    /// The party's room plan with pass → zone from each pass's `zone_id`; the warehouse room when it has none.
-    static func load(_ eventID: String) async -> VenuePlan {
-        if let hit = cache[eventID] { return hit }
-        guard UUID(uuidString: eventID) != nil, let client = try? SupabaseManager.shared.makeClient() else {
-            return .warehouseRoom
-        }
-        do {
-            let data = try await client.from("parties").select("venue_plan,passes")
-                .eq("id", value: eventID).single().execute().data
-            let row = try JSONDecoder().decode(Row.self, from: data)
-            let derived = Dictionary((row.passes ?? []).compactMap { p in p.zoneId.map { (p.id, $0) } },
-                                     uniquingKeysWith: { a, _ in a })
-            var plan: VenuePlan
-            if var own = row.venuePlan {
-                own.passZones = derived
-                plan = own
-            } else {
-                plan = .warehouseRoom
-                plan.passZones.merge(derived) { _, new in new }
-            }
-            cache[eventID] = plan
-            return plan
-        } catch {
-            return .warehouseRoom
-        }
-    }
-}
-
-// MARK: - Camera (Android StageCamera.kt)
-
-/// A point in room metres.
-struct V3: Hashable {
-    var x: CGFloat, y: CGFloat, z: CGFloat
-    init(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) { self.x = x; self.y = y; self.z = z }
-}
-
-/// A projected point: screen position plus camera depth (metres) for sizing and draw order.
-struct Projected {
-    let x: CGFloat, y: CGFloat, depth: CGFloat
-    var point: CGPoint { CGPoint(x: x, y: y) }
-}
-
-/// A pinhole camera standing at `eye`, facing the stage at `target`, turned by `yawOffset` radians.
-struct StageCamera {
-    static let near: CGFloat = 0.3
-    /// How far a raver can turn either way, in radians.
-    static let maxLook: CGFloat = 0.75
-
-    private let ex: CGFloat, ey: CGFloat, ez: CGFloat
-    private let cy: CGFloat, sy: CGFloat, cp: CGFloat, sp: CGFloat
-    private let width: CGFloat, height: CGFloat
-    private let focal: CGFloat
-
-    init(eye: V3, target: V3, yawOffset: CGFloat, width: CGFloat, height: CGFloat, fovDegrees: CGFloat = 68) {
-        ex = eye.x; ey = eye.y; ez = eye.z
-        self.width = width; self.height = height
-        focal = (width / 2) / tan(fovDegrees / 2 * .pi / 180)
-        let dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z
-        let flat = (dx * dx + dz * dz).squareRoot()
-        // Facing -z is yaw 0; positive yaw turns right.
-        let yaw = atan2(dx, -dz) + yawOffset
-        let pitch = atan2(dy, flat)
-        cy = cos(yaw); sy = sin(yaw); cp = cos(pitch); sp = sin(pitch)
+    /// The party's saved room with pass → zone from each pass's `zone_id`, or nil when it has none.
+    static func plan(from data: Data) -> VenuePlan? {
+        guard let row = try? JSONDecoder().decode(Row.self, from: data), var plan = row.venuePlan else { return nil }
+        plan.passZones = Dictionary((row.passes ?? []).compactMap { p in p.zoneId.map { (p.id, $0) } },
+                                    uniquingKeysWith: { a, _ in a })
+        return plan
     }
 
-    /// Camera-space (right, up, forward).
-    func toCamera(_ p: V3) -> V3 {
-        let dx = p.x - ex, dy = p.y - ey, dz = p.z - ez
-        let right = dx * cy + dz * sy
-        let fwdFlat = dx * sy - dz * cy
-        let forward = fwdFlat * cp + dy * sp
-        let up = dy * cp - fwdFlat * sp
-        return V3(right, up, forward)
-    }
-
-    func projectCamera(_ c: V3) -> Projected? {
-        guard c.z >= Self.near else { return nil }
-        return Projected(x: width / 2 + focal * c.x / c.z, y: height / 2 - focal * c.y / c.z, depth: c.z)
-    }
-
-    func project(_ p: V3) -> Projected? { projectCamera(toCamera(p)) }
-
-    /// Projects a segment, clipped at the near plane; nil when it is wholly behind the camera.
-    func segment(_ a: V3, _ b: V3) -> (Projected, Projected)? {
-        var ca = toCamera(a), cb = toCamera(b)
-        if ca.z < Self.near && cb.z < Self.near { return nil }
-        if ca.z < Self.near { ca = clip(cb, ca) }
-        if cb.z < Self.near { cb = clip(ca, cb) }
-        guard let pa = projectCamera(ca), let pb = projectCamera(cb) else { return nil }
-        return (pa, pb)
-    }
-
-    /// World-space size of `metres` at `depth`, in points.
-    func scale(_ metres: CGFloat, _ depth: CGFloat) -> CGFloat { focal * metres / depth }
-
-    private func clip(_ inside: V3, _ outside: V3) -> V3 {
-        let t = (inside.z - Self.near) / (inside.z - outside.z)
-        return V3(inside.x + (outside.x - inside.x) * t, inside.y + (outside.y - inside.y) * t, Self.near)
+    /// Asks the server; keeps the last known room when it can't be reached.
+    static func load(_ eventID: String) async -> VenuePlan? {
+        guard let client = try? SupabaseManager.shared.makeClient(),
+              let data = try? await client.from("parties").select("venue_plan,passes")
+                .eq("id", value: eventID).single().execute().data else { return cache[eventID] }
+        cache[eventID] = plan(from: data)
+        return cache[eventID]
     }
 }

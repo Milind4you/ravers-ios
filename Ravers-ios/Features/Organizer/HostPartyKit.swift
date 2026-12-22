@@ -2,12 +2,12 @@ import SwiftUI
 
 // Pieces shared by Host a Party (organizers) and Organizer requests (super admins).
 
-/// "SAT, 20 DEC · 9:00 PM – 2:00 AM (next day)".
+/// "SAT, 20 DEC · 9:00 PM to 2:00 AM (Next day)".
 func hostPartyWhen(_ start: Date?, _ end: Date?) -> String? {
     guard let start else { return nil }
     var text = Fmt.dateBadge(start)
     if let end {
-        text += " – " + end.formatted(date: .omitted, time: .shortened).uppercased()
+        text += " to " + end.formatted(date: .omitted, time: .shortened).uppercased()
         if !Calendar.current.isDate(end, inSameDayAs: start) { text += " (Next day)" }
     }
     return text

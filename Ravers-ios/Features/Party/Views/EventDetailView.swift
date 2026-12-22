@@ -30,7 +30,8 @@ struct EventDetailView: View {
     @State private var showQr = false
     @State private var showChat = false
     @State private var scroll: CGFloat = 0
-    @State private var plan: VenuePlan
+    /// The saved room, nil when the party has none.
+    @State private var plan: VenuePlan?
     @State private var selectedZoneID: String?
     /// Rave Tokens (wallet flag only): Pay and Load from this party.
     @State private var showPayKicks = false
@@ -60,7 +61,7 @@ struct EventDetailView: View {
         }
         return event.passes.filter { ($0.remaining ?? 1) > 0 }.sorted { $0.price < $1.price }
     }
-    private var heldZoneID: String? { ticket.map { plan.zoneFor($0.tier).id } }
+    private var heldZoneID: String? { ticket.flatMap { t in plan?.zoneFor(t.tier).id } }
     private var collapseRange: CGFloat { heroHeight - 100 }
     private var collapse: CGFloat { min(max(scroll / collapseRange, 0), 1) }
 
@@ -79,8 +80,9 @@ struct EventDetailView: View {
     private var sheetTiers: [Pass] { event.passes.isEmpty ? availableTiers : event.passes.sorted { $0.price < $1.price } }
     /// The tier the picker books: the one picked, else the cheapest open one.
     private var pickedTier: Pass? { availableTiers.first { $0.id == pickedTierID } ?? availableTiers.first }
-    /// On Passes the tab itself offers Buy, so the bottom picker steps aside.
-    private var sheetHidden: Bool { canBuy && tab == .passes && ticket?.isActive != true }
+    /// On Passes, and on Venue once a zone is open, the tab itself offers Buy, so the bottom picker steps aside.
+    private var chooserInTab: Bool { tab == .passes || (tab == .venue && plan?.zone(selectedZoneID ?? heldZoneID) != nil) }
+    private var sheetHidden: Bool { canBuy && chooserInTab && ticket?.isActive != true }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -309,16 +311,18 @@ struct EventDetailView: View {
     }
 
     private var venueTab: some View {
-        let onBook: ((Pass) -> Void)? = canBuy ? { pass in buy(pass) } : nil
-        return VStack(alignment: .leading, spacing: RvSpace.xl) {
+        VStack(alignment: .leading, spacing: RvSpace.xl) {
             venueFacts
-            VenueSection(plan: plan, passes: event.passes, heldZoneID: heldZoneID,
-                         selectedZoneID: selectedZoneID ?? heldZoneID,
-                         onSelect: { id in
-                             UISelectionFeedbackGenerator().selectionChanged()
-                             selectedZoneID = id
-                         },
-                         onBook: onBook)
+            if let plan {
+                VenueSection(plan: plan, passes: event.passes, heldZoneID: heldZoneID,
+                             selectedZoneID: selectedZoneID ?? heldZoneID,
+                             theme: VenueSceneData.theme(id: event.id, name: event.name, artists: event.lineup.map(\.artist)),
+                             onSelect: { id in
+                                 UISelectionFeedbackGenerator().selectionChanged()
+                                 selectedZoneID = id
+                             },
+                             chooser: { passChooser($0) })
+            }
         }
         .padding(.top, RvSpace.xl)
     }
@@ -410,14 +414,17 @@ struct EventDetailView: View {
 
     /// Passes tab: pick a tier (bone ring when picked, never red), then the one red Buy button.
     private func passChooser(_ listed: [Pass]) -> some View {
-        VStack(alignment: .leading, spacing: RvSpace.m) {
+        // In one zone's list the pick is one of that zone's passes.
+        let openHere = listed.filter { pass in availableTiers.contains { $0.id == pass.id } }
+        let chosen = openHere.first { $0.id == pickedTierID } ?? openHere.first
+        return VStack(alignment: .leading, spacing: RvSpace.m) {
             ForEach(listed) { pass in
-                let open = availableTiers.contains { $0.id == pass.id }
-                let on = open && pickedTier?.id == pass.id
+                let open = openHere.contains { $0.id == pass.id }
+                let on = chosen?.id == pass.id
                 let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
                 Button { UISelectionFeedbackGenerator().selectionChanged(); pickedTierID = pass.id } label: {
                     HStack(spacing: RvSpace.m) {
-                        Circle().fill(plan.zoneFor(pass).color).frame(width: 10, height: 10)
+                        if let plan { Circle().fill(plan.zoneFor(pass).color).frame(width: 10, height: 10) }
                         VStack(alignment: .leading, spacing: RvSpace.xxs) {
                             Text(pass.name).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text)
                             if let detail = pass.detail { Text(detail).rvStyle(RvType.label).foregroundStyle(Rv.textMuted) }
@@ -440,7 +447,7 @@ struct EventDetailView: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
             Text(PassGst.note).rvStyle(RvType.caption).foregroundStyle(Rv.textMuted)
-            if canBuy, let picked = pickedTier {
+            if canBuy, let picked = chosen {
                 RvButton("Get \(picked.name) · \(Fmt.rupees(PassGst.withGst(picked.price)))", enabled: !vault.isBusy) { buy(picked) }
             }
         }

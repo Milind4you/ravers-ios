@@ -68,6 +68,7 @@ struct OrganizerView: View {
     @Environment(OrganizerStore.self) private var store
     @State private var editor = PartyEditorStore()
     @State private var editing: EditTarget?
+    @State private var alerts = PaymentAlertsStore()
 
     struct EditTarget: Identifiable, Hashable { let id: String; let isNew: Bool }
 
@@ -101,11 +102,17 @@ struct OrganizerView: View {
     private func loadPages() async {
         guard store.role.isOrganizer else { return }
         await editor.loadPages()
-        if store.role == .superAdmin { await store.refreshPasses() }
+        if store.role == .superAdmin {
+            await alerts.refresh()
+            await store.refreshPasses()
+        }
     }
 
     @ViewBuilder private var rows: some View {
-        if store.role == .superAdmin { HostPartyRequestsEntry() }
+        if store.role == .superAdmin {
+            PaymentAlertsCard(store: alerts)
+            HostPartyRequestsEntry()
+        }
         if store.role == .superAdmin || store.canCreateParty || !store.editablePages(editor.pages).isEmpty {
             partyPages
         }
@@ -359,6 +366,12 @@ struct OrganizerPartyView: View {
                 }
             }
         }
+        NavigationLink {
+            PartySalesView(eid: eid, partyName: party.name, startsAt: party.startsAt.flatMap(PartyRow.date)).hidesLivePayBar()
+        } label: {
+            RvFeatureRow(symbol: "ticket", title: "Ticket sales", body: "Tickets by day, by pass and the latest orders", opens: true)
+        }
+        .buttonStyle(RvPressStyle(scale: 0.98))
         if editor.rows[party.eventRef] != nil {
             RvButton("Edit party page", symbol: "pencil", height: 48) { editingPage = true }
         }

@@ -251,15 +251,13 @@ struct ProfileView: View {
     /// What you can create on RAVERS.IN, under who you are and above Upcoming.
     private var makeTheNight: some View {
         let enabled = model.profile != nil
-        let isHosting = model.profile?.isHostingRave == true
         let status = dj.current?.status
         return VStack(alignment: .leading, spacing: RvSpace.m) {
             SectionHeader("Make the night", subtitle: "Throw your own party or play at ours.")
             RvFeatureRow(
                 symbol: "music.mic", title: "Host a rave",
-                body: !enabled ? "Available once your profile has loaded"
-                    : (isHosting ? "Only you can see it for now. Edit or remove your rave." : "Plan your own night. Only you can see it for now."),
-                tag: enabled && isHosting ? "Saved" : nil,
+                body: enabled ? "Send your party for review. RAVERS.IN sets it up, then you run it."
+                    : "Available once your profile has loaded",
                 onClick: enabled ? { path.append(.hostRave) } : nil
             )
             .opacity(enabled ? 1 : 0.5)

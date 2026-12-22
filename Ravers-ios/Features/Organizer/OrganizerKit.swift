@@ -73,7 +73,7 @@ struct OrgSelectChip: View {
     init(_ text: String, selected: Bool, action: @escaping () -> Void) { self.text = text; self.selected = selected; self.action = action }
     var body: some View {
         Button(action: action) {
-            Text(text).rvStyle(RvType.label).foregroundStyle(selected ? Rv.onRed : Rv.text).lineLimit(1)
+            Text(text).rvStyle(RvType.label).foregroundStyle(Rv.text).lineLimit(1)
                 .padding(.horizontal, 16).frame(minHeight: 40)
                 .rvSelectSurface(selected, in: Capsule())
                 .frame(minHeight: RvSpace.touch).contentShape(Rectangle())

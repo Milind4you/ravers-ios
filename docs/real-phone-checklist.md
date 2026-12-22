@@ -129,3 +129,14 @@ Bluetooth on in Settings, not in Control Center. Write down phone models, and th
 - [ ] Inside a crowd or through one wall: ____ m.
 - [ ] Offline chat on for 2 hours with the screen off. Battery used: iPhone ____ %, Android ____ %. Neither gets hot.
 - [ ] After 12 hours it turns off and says so.
+
+### Nearby Partner (iPhone and Android, two accounts, both 18+)
+- [ ] Partner page, turn on "Nearby now" on both and allow Bluetooth. Each shows the other within a minute. Time: ____
+- [ ] Do it with both phones in airplane mode and Bluetooth on. It still works.
+- [ ] After both have been online once, the cards say "Verified".
+- [ ] Offline, like each other. Both get the match. Back online, the match stays and shows once.
+- [ ] With a match whose chat is open, go offline and send a message each way. It arrives, and the header says you are
+      chatting nearby. Back online, each message shows once on both phones.
+- [ ] Turn "Nearby now" off on one phone. The other shows "Away" and drops the card within a minute.
+- [ ] Block the other person. Their card goes and does not come back.
+- [ ] With an offline group chat open at the same time, group messages and Nearby both work.

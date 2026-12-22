@@ -66,6 +66,21 @@ struct NearbyPartnerTests {
         #expect(NearbyEnvelope.decode(Data("not json".utf8)) == nil)
     }
 
+    /// Made by the Android app's own code. The Android tests check the same three made by this app.
+    @Test func cardLikeAndMessageFromAndroidAreAccepted() throws {
+        let made = [
+            #"{"kind":"hello","uid":"11111111-2222-4333-8444-555555555555","name":"Zoë / 🐰","city":"Mumbai","bio":"Night \"owl\"","genres":["Techno","House"],"artists":["é"],"photo":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71/AMKEQ==","pk":"BO39LNCdfjQddNgMiT0D1lge3wDbnpxLXUeZ5FQM2Mh87e0lrdoGwuj4gjQVzvyyHjT0+q9z0km2CgfBMZsqPB8=","sig":"COhBqSks53P+rUhzhmPIBICkX+HUUlvnYWmrfCWvVvVoy8Yqn3kWYB7waUchqjY+8FOpOFJu/06zyydNozyM6A=="}"#,
+            #"{"kind":"like","uid":"11111111-2222-4333-8444-555555555555","to":"99999999-8888-4777-8666-555555555555","sig":"NgG0Cw47kNJ64LKtPqfTKxYhINMlXmdvNIhm+wbXHgTdNMVOt/PkRNbntcOnzdAJveMa8qSmtL62Lrn070fOXw=="}"#,
+            #"{"kind":"message","uid":"11111111-2222-4333-8444-555555555555","id":"0a0a0a0a-2222-4333-8444-555555555555","text":"a/b \\ é 🐰","at":1.7664336E9,"to":"99999999-8888-4777-8666-555555555555","sig":"55b+KG+19hLZ6x51qP8DdkY9kjaKQVEVSuR5pk8CDckBnq+80Gd3QZ+/UvYROz56+mI5gYKvVbZCmYRWvLiKsg=="}"#,
+        ].compactMap { NearbyEnvelope.decode(Data($0.utf8)) }
+        try #require(made.count == 3)
+        let key = try #require(made[0].pk)
+        #expect(NearbyProof.verify(made[0].helloText(nonce: "hvDpvLPA56WsGFLPmX5FdOlqtY4ByH7pzn0sM5xjZOU="), signature: made[0].sig, publicKey: key))
+        #expect(NearbyProof.verify(made[1].likeText(), signature: made[1].sig, publicKey: key))
+        #expect(NearbyProof.verify(made[2].messageText(), signature: made[2].sig, publicKey: key))
+        #expect(made[2].text == "a/b \\ é 🐰" && made[0].photo?.count == 40)
+    }
+
     @Test func ledgerSavedByOlderBuildStillLoads() throws {
         let old = #"{"likesSent":["a"],"likesReceived":[],"unsyncedLikes":[],"matchedAt":{},"profiles":{},"messages":{},"unsyncedMine":[],"blocked":["b"]}"#
         let ledger = try JSONDecoder().decode(NearbyLedger.self, from: Data(old.utf8))

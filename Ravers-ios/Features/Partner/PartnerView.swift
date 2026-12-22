@@ -77,7 +77,7 @@ struct PartnerView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, RvSpace.s).padding(.bottom, RvSpace.l)
                     .accessibilityElement(children: .combine)
-                    // iOS already has Nearby (Android shows it as Soon), so it stays here under the deck.
+                    // The same card as on Android.
                     NearbyPartnerSection(onChat: { openChat = $0 })
                         .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.xl)
                 }

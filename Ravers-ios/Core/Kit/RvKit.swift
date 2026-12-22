@@ -655,8 +655,10 @@ struct RvFeatureRow: View {
     let body_: String
     var tag: String? = nil
     var onClick: (() -> Void)? = nil
-    init(symbol: String, title: String, body: String, tag: String? = nil, onClick: (() -> Void)? = nil) {
-        self.symbol = symbol; self.title = title; self.body_ = body; self.tag = tag; self.onClick = onClick
+    /// Set when the row is the label of a link, which does the tapping.
+    var opens = false
+    init(symbol: String, title: String, body: String, tag: String? = nil, opens: Bool = false, onClick: (() -> Void)? = nil) {
+        self.symbol = symbol; self.title = title; self.body_ = body; self.tag = tag; self.opens = opens; self.onClick = onClick
     }
     var body: some View {
         RvCard(onClick: onClick) {
@@ -672,7 +674,7 @@ struct RvFeatureRow: View {
                     Text(body_).rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
                 }
                 Spacer(minLength: 0)
-                if onClick != nil { Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(Rv.textDim) }
+                if opens || onClick != nil { Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(Rv.textDim) }
             }
         }
         .accessibilityElement(children: .combine)

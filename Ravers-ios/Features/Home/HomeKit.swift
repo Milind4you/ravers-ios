@@ -189,7 +189,7 @@ struct StoreSelectChip: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(text).rvStyle(RvType.label).foregroundStyle(selected ? Rv.onRed : Rv.text).lineLimit(1)
+            Text(text).rvStyle(RvType.label).foregroundStyle(Rv.text).lineLimit(1)
                 .padding(.horizontal, 16)
                 .frame(minWidth: 56, minHeight: RvSpace.touch)
                 .rvSelectSurface(selected, in: Capsule())
