@@ -22,7 +22,6 @@ struct ArtistInfo {
     var instagram: String? = nil
     var spotifyArtistID: String? = nil
     var soundcloud: [String] = []
-    var isNew = false
     var featured = false
 
     var instagramURL: URL? { instagram.flatMap { URL(string: "https://instagram.com/\($0)") } }
@@ -37,7 +36,7 @@ enum ArtistCatalog {
         "nullpoint": ArtistInfo(
             origin: "Bengaluru, India", sound: "Hypnotic Techno",
             bio: "NULLPOINT is a Bengaluru warehouse resident known for hypnotic, stripped-back techno that builds for hours. Long sets, low light, no breaks.",
-            isNew: true, featured: true),
+            featured: true),
         "tremor kaur": ArtistInfo(
             origin: "New Delhi, India", sound: "Peak Time Techno",
             bio: "Tremor Kaur plays peak-time techno with industrial edges. Known across Delhi's warehouse circuit for long, relentless closing sets."),

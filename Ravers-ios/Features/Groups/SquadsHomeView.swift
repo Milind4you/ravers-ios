@@ -13,33 +13,9 @@ struct SquadsEntryCard: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: RvSpace.m) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Rv.redCTA)
-                    Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(Rv.onRed)
-                }
-                .frame(width: 52, height: 52)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text("Offline Groups").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
-                        Text("New").rvStyle(RvType.monoS).foregroundStyle(Rv.redText)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .overlay(Capsule().stroke(Rv.hairline14))
-                    }
-                    Text(subtitle).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 14, weight: .bold)).foregroundStyle(Rv.textDim)
-            }
-            .padding(RvSpace.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Rv.surface0))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Rv.border))
-            .contentShape(RoundedRectangle(cornerRadius: 20))
+            RvFeatureRow(symbol: "dot.radiowaves.left.and.right", title: "Offline Groups", body: subtitle, opens: true)
         }
-        .buttonStyle(RvPressStyle())
+        .buttonStyle(RvPressStyle(scale: 0.98))
         .accessibilityLabel("Offline Groups. \(subtitle)")
     }
 

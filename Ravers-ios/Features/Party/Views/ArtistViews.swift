@@ -107,15 +107,6 @@ struct ArtistOfWeekCard: View {
                 }
                 .padding(18)
             }
-            .overlay(alignment: .topLeading) {
-                if info.isNew {
-                    Text("New").font(.brand(size: 12, weight: .black)).foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().fill(Color.rvRed))
-                        .shadow(color: .rvRed.opacity(0.6), radius: 6)
-                        .padding(16)
-                }
-            }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.rvBorder))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

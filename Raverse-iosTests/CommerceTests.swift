@@ -199,6 +199,28 @@ struct CommerceTests {
         #expect(restarted.hasPartnerAccess == (paymentStatus == "paid"))
     }
 
+    /// With no internet, a pass saved on the phone keeps Offline Groups open and nothing else. Same as Android.
+    @Test(arguments: [("paid", "Confirmed", true), ("paid", "Used", true), ("paid", "Cancelled", false),
+                      ("refunded", "Cancelled", false), ("pending", "Pending", false)])
+    func savedPassCountsOnlyWhileTheServerCannotAnswer(_ payment: String, _ status: String, _ counts: Bool) async {
+        let service = CommerceStub()
+        let cache = HistoryCacheStub()
+        let userID = UUID()
+        let ticket = Ticket(id: UUID().uuidString, event: event(), tier: Pass(id: "general", name: "General", price: 799),
+                            quantity: 1, total: 799, paymentStatus: payment, status: status, bookedAt: .now)
+        cache.values[userID] = PurchaseHistory(userID: userID, orders: [], tickets: [ticket])
+        service.shouldFail = true
+        let store = VaultStore(userID: userID, service: service, cache: cache)
+        await store.load()
+        #expect(store.hasSavedPass == counts)
+        #expect(!store.hasPartnerAccess)
+        // Once the server answers, only its answer counts.
+        service.shouldFail = false
+        await store.load()
+        #expect(!store.hasSavedPass)
+        #expect(!store.hasPartnerAccess)
+    }
+
     @Test func failedOrderDoesNotUnlockPartner() async {
         let service = CommerceStub()
         let store = VaultStore(service: service)

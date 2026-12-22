@@ -2,9 +2,8 @@
 //  CommunityHubView.swift
 //  Raverse-ios
 //
-//  Partner's Community tab, Android and iOS features combined: the party you're going to, Offline Groups,
-//  the feature tiles (Live Connect, Extra Tickets, Buzz Feed, Carpools, Find My Crew, Travel Together,
-//  Lost & Found, Leaderboard), your groups, the party's board, the share card and the sign-off.
+//  Partner's Community tab, the same as Android: the party you're going to, Offline Groups, the three
+//  feature tiles (Extra Tickets, Carpools, Lost & Found), the party's board, the share card and the sign-off.
 //
 
 import SwiftUI
@@ -21,8 +20,6 @@ enum CommunityRoute: Hashable {
 }
 
 struct CommunityHubView: View {
-    /// Live Connect goes back to Partner's swipe deck (and its Nearby list).
-    var onLiveConnect: (() -> Void)?
     /// Opens Offline Groups; the row shows only when this is set.
     var onOfflineGroups: (() -> Void)?
     /// Shown inside Partner's Community segment: no header of its own (Partner's sits above it).
@@ -31,7 +28,6 @@ struct CommunityHubView: View {
     @Environment(VaultStore.self) private var vault
     @AppStorage("party.city") private var savedCity = ""
     @State private var showCityPicker = false
-    @State private var groups = CommunityList<MyGroup>()
     @State private var posts = CommunityList<CommunityPost>()
     @State private var live = CommunityLive()
     @State private var pickedPartyID: String?
@@ -64,7 +60,6 @@ struct CommunityHubView: View {
                 promise
                 if let onOfflineGroups { SquadsEntryCard(action: onOfflineGroups) }
                 features
-                myGroups
                 board
                 RvShareCard()
                 RvSignOff()
@@ -94,10 +89,7 @@ struct CommunityHubView: View {
         .refreshable { await parties.load(); await loadBoard() }
         .task {
             await parties.load()
-            await groups.load { try await CommunityService.myGroups() }
-            live.start("hub", tables: [.init(name: "community_groups"), .init(name: "community_group_messages"),
-                                       .init(name: "community_posts")]) {
-                await groups.load { try await CommunityService.myGroups() }
+            live.start("hub", tables: [.init(name: "community_posts")]) {
                 await loadBoard()
             }
         }
@@ -115,7 +107,7 @@ struct CommunityHubView: View {
     private var promise: some View {
         RvCard(padding: RvSpace.cardHero) {
             Eyebrow("Your party's Community")
-            Text("Meet your crew before the night.").rvStyle(RvType.title).foregroundStyle(Rv.text)
+            Text("Meet your crew before the night.").rvStyle(RvType.displayM).foregroundStyle(Rv.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader).padding(.top, RvSpace.m)
             if let party {
@@ -137,28 +129,7 @@ struct CommunityHubView: View {
     private var features: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: RvSpace.m), count: 3), spacing: RvSpace.m) {
             ForEach(CommunityFeature.all) { f in
-                CommunityFeatureTile(feature: f, party: party?.id, onRoute: { route = $0 },
-                                     onLiveConnect: { if let onLiveConnect { onLiveConnect() } else { dismiss() } })
-            }
-        }
-    }
-
-    // MARK: Groups
-
-    @ViewBuilder private var myGroups: some View {
-        if !groups.items.isEmpty {
-            VStack(alignment: .leading, spacing: RvSpace.m) {
-                SectionHeader("Your groups")
-                let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
-                VStack(spacing: 0) {
-                    ForEach(Array(groups.items.prefix(6).enumerated()), id: \.element.id) { i, g in
-                        if i > 0 { Rectangle().fill(Rv.hairline8).frame(height: 1) }
-                        Button { route = .group(g.id) } label: { GroupRow(group: g) }.buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, RvSpace.xs)
-                .background(shape.fill(Rv.background))
-                .overlay(shape.strokeBorder(Rv.hairline12, lineWidth: 1))
+                CommunityFeatureTile(feature: f, party: party?.id) { route = $0 }
             }
         }
     }
@@ -254,17 +225,12 @@ private struct CommunityPartySheet: View {
 
 /// One Community feature (shared by the hub and Partner's Community grid).
 struct CommunityFeature: Identifiable {
-    let id: String; let title: String; let symbol: String; let route: CommunityRoute?
+    let id: String; let title: String; let symbol: String; let route: CommunityRoute
 
     static let all: [CommunityFeature] = [
-        CommunityFeature(id: "live", title: "Live Connect", symbol: "person.fill.badge.plus", route: nil),
         CommunityFeature(id: "tickets", title: "Extra Tickets", symbol: "ticket.fill", route: .tickets()),
-        CommunityFeature(id: "buzz", title: "Buzz Feed", symbol: "bolt.square.fill", route: .buzz),
         CommunityFeature(id: "carpools", title: "Carpools", symbol: "car.fill", route: .carpools()),
-        CommunityFeature(id: "crew", title: "Find My Crew", symbol: "person.3.fill", route: .crews()),
-        CommunityFeature(id: "travel", title: "Travel Together", symbol: "airplane.departure", route: .travel()),
         CommunityFeature(id: "lost", title: "Lost & Found", symbol: "magnifyingglass.circle.fill", route: .lostFound),
-        CommunityFeature(id: "board", title: "Leaderboard", symbol: "trophy.fill", route: .leaderboard),
     ]
 }
 
@@ -292,31 +258,20 @@ struct CommunityFeatureTile: View {
     let feature: CommunityFeature
     var party: String? = nil
     let onRoute: (CommunityRoute) -> Void
-    let onLiveConnect: () -> Void
 
     /// Party-scoped features open on the party chosen above.
-    private var target: CommunityRoute? {
+    private var target: CommunityRoute {
         switch feature.route {
-        case .tickets?: .tickets(party: party)
-        case .carpools?: .carpools(party: party)
-        case .travel?: .travel(party: party)
-        case .crews?: .crews(party: party)
+        case .tickets: .tickets(party: party)
+        case .carpools: .carpools(party: party)
         default: feature.route
         }
     }
 
     var body: some View {
-        let label = CommunityTileLabel(title: feature.title, symbol: feature.symbol)
-        if let target {
-            Button { onRoute(target) } label: { label }
-                .buttonStyle(RvPressStyle(scale: 0.96))
-                .accessibilityLabel("Open \(feature.title)")
-        } else {
-            Button(action: onLiveConnect) { label }
-                .buttonStyle(RvPressStyle(scale: 0.96))
-                .accessibilityLabel(feature.title)
-                .accessibilityHint("Opens Swipe and the ravers nearby")
-        }
+        Button { onRoute(target) } label: { CommunityTileLabel(title: feature.title, symbol: feature.symbol) }
+            .buttonStyle(RvPressStyle(scale: 0.96))
+            .accessibilityLabel("Open \(feature.title)")
     }
 }
 

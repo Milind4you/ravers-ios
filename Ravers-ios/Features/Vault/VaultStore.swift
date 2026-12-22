@@ -146,6 +146,9 @@ final class VaultStore {
         partnerOpen || orders.contains { verifiedOrderIDs.contains($0.id) && $0.grantsPartnerAccess } ||
         (ticketsAreCurrent && tickets.contains(where: \.isActive))
     }
+    /// The server can't be reached, and the last list it gave this phone holds a paid pass (checked in or not).
+    /// Keeps Offline Groups open with no internet; it never opens the rest of Partner. Same as Android.
+    var hasSavedPass: Bool { !ticketsAreCurrent && tickets.contains(where: \.grantsEventChat) }
     var isShowingSavedOrders: Bool { !ordersAreCurrent && !orders.isEmpty }
     var isShowingSavedTickets: Bool { !ticketsAreCurrent && !tickets.isEmpty }
 

@@ -332,8 +332,7 @@ struct ProfileView: View {
                 if organizer.role == .superAdmin {
                     RvFeatureRow(symbol: "tray.full", title: "Party requests",
                                  body: pendingRequests.map { $0 == 0 ? "Nothing waiting for review" : "\($0) waiting for review" }
-                                     ?? "Approve or reject Host a Party requests",
-                                 tag: (pendingRequests ?? 0) > 0 ? "New" : nil) { path.append(.partyRequests) }
+                                     ?? "Approve or reject Host a Party requests") { path.append(.partyRequests) }
                     RvFeatureRow(symbol: "person.2", title: "Organizers",
                                  body: "Every organizer, their parties and Rave Tokens collected") { path.append(.organizers) }
                 }
