@@ -125,12 +125,12 @@ struct HostPartyQueueSection: View {
         .onDisappear { live.stop() }
         .orgConfirmDialog(approving != nil, title: "Approve \(approving?.partyName ?? "this party")?",
                           message: "Creates a draft party page from these details. It stays hidden until you add the official images, check the tickets and publish it in the party editor.",
-                          confirmTitle: "APPROVE", destructive: false, loading: busyID != nil,
+                          confirmTitle: "Approve", destructive: false, loading: busyID != nil,
                           onConfirm: { if let r = approving { approve(r) } },
                           onDismiss: { if busyID == nil { approving = nil } })
         .orgConfirmDialog(approvedPartyID != nil, title: "Approved",
                           message: "The draft party is ready. Open it in the party editor to add official images, edit tiers and publish.",
-                          confirmTitle: "OPEN IN PARTY EDITOR", dismissTitle: "Later", destructive: false,
+                          confirmTitle: "Open in party editor", dismissTitle: "Later", destructive: false,
                           onConfirm: { if let id = approvedPartyID { approvedPartyID = nil; open(id) } },
                           onDismiss: { approvedPartyID = nil })
         .sheet(item: $rejecting) { request in
@@ -151,7 +151,7 @@ struct HostPartyQueueSection: View {
                          message: filter == .pending ? "New Host a Party requests show here as they arrive."
                                                      : "No \(filter?.label.lowercased() ?? "") requests yet.")
         } else {
-            if let error { RvBanner(message: "Couldn't refresh. \(error)", actionTitle: "RETRY") { Task { await load() } } }
+            if let error { RvBanner(message: "Couldn't refresh. \(error)", actionTitle: "Retry") { Task { await load() } } }
             Text("\(requests.count) \(requests.count == 1 ? "request" : "requests") · updates live")
                 .rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
             ForEach(requests) { request in
@@ -311,15 +311,15 @@ private struct RequestCard: View {
             }
         }
         .padding(RvSpace.m).frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
+        .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
     }
 
     @ViewBuilder private var actions: some View {
         switch request.status {
         case .pending:
             HStack(spacing: RvSpace.s) {
-                RvButton("REJECT", variant: .destructive, enabled: !busy, height: 48, action: onReject)
-                RvButton("APPROVE", enabled: !busy, loading: busy, symbol: "checkmark", height: 48, action: onApprove)
+                RvButton("Reject", variant: .destructive, enabled: !busy, height: 48, action: onReject)
+                RvButton("Approve", enabled: !busy, loading: busy, symbol: "checkmark", height: 48, action: onApprove)
             }
         case .approved, .published:
             if let partyID = request.partyID {
@@ -337,7 +337,7 @@ private struct RequestCard: View {
                         Text("Draft: add official images, check tiers and publish. Publishing makes the organizer its admin.")
                             .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
                     }
-                    RvButton("OPEN IN PARTY EDITOR", variant: request.status == .approved ? .primary : .secondary,
+                    RvButton("Open in party editor", variant: request.status == .approved ? .primary : .secondary,
                              symbol: "pencil", height: 48) { onOpenParty(partyID) }
                 }
             }
@@ -367,7 +367,7 @@ private struct RejectSheet: View {
             OrgField(label: "Reason", text: $reason, placeholder: "e.g. The venue isn't licensed for events after 11 PM",
                      capitalization: .sentences, multiline: true, enabled: !sending,
                      hint: "\(trimmed.count) / 1,000", error: error)
-            RvButton("REJECT REQUEST", variant: .destructive, enabled: valid && !sending, loading: sending, height: 52) { send() }
+            RvButton("Reject request", variant: .destructive, enabled: valid && !sending, loading: sending, height: 52) { send() }
             RvButton("Cancel", variant: .ghost, enabled: !sending, height: 44) { dismiss() }
             Spacer(minLength: 0)
         }

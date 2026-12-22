@@ -94,7 +94,7 @@ struct OrganizersView: View {
                         RvEmptyState(symbol: "person.2", title: "No organizers yet",
                                      message: "Anyone who sends a Host a Party request shows here.")
                     } else {
-                        if let error { RvBanner(message: "Couldn't refresh. \(error)", actionTitle: "RETRY") { Task { await load() } } }
+                        if let error { RvBanner(message: "Couldn't refresh. \(error)", actionTitle: "Retry") { Task { await load() } } }
                         summary
                         OrgField(label: "Search", text: $query, placeholder: "Name, email, phone or party", keyboard: .default)
                         if shown.isEmpty {
@@ -154,7 +154,7 @@ private struct OrganizerAvatar: View {
     var body: some View {
         Text(initial).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Rv.red)
             .frame(width: size, height: size)
-            .background(Circle().fill(Rv.redTint)).overlay(Circle().stroke(Rv.red.opacity(0.35)))
+            .background(Circle().fill(Rv.redTint)).overlay(Circle().stroke(Rv.hairline14))
             .accessibilityHidden(true)
     }
 }
@@ -282,7 +282,7 @@ private struct OrgDirectoryFigure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RvSpace.xxs) {
             Text(value).rvStyle(RvType.price).foregroundStyle(Rv.text).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).lineLimit(1)
+            Text(label).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

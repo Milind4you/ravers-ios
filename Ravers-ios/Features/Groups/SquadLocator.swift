@@ -11,7 +11,7 @@ final class SquadLocator: NSObject, CLLocationManagerDelegate {
         case denied, unavailable
         var errorDescription: String? {
             switch self {
-            case .denied: "Allow location for Ravers in Settings to share where you are."
+            case .denied: "Allow location for RAVERS in Settings to share where you are."
             case .unavailable: "Couldn't find your location. Step outside or try again in a moment."
             }
         }

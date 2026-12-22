@@ -41,12 +41,12 @@ struct VenueSection: View {
                     ZoneFacts(zone: zone)
                     let offer = offers[zone.id]
                     if zone.id == heldZoneID {
-                        RvButton("YOUR SPOT", variant: .secondary, enabled: false, symbol: "checkmark") {}
+                        RvButton("Your spot", variant: .secondary, enabled: false, symbol: "checkmark") {}
                     } else if let onBook {
                         if let offer {
-                            RvButton("BOOK \(zone.name) · \(Fmt.rupees(offer.price))", symbol: "ticket.fill") { onBook(offer) }
+                            RvButton("Book \(zone.name) · \(Fmt.rupees(offer.price))", symbol: "ticket.fill") { onBook(offer) }
                         } else {
-                            RvButton("\(zone.name) SOLD OUT", variant: .secondary, enabled: false) {}
+                            RvButton("\(zone.name) sold out", variant: .secondary, enabled: false) {}
                         }
                     }
                 }
@@ -77,10 +77,10 @@ private struct VenueMap: View {
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in drawPlanBackdrop(&ctx, size, plan, plan.zone(selectedZoneID)) }
                     .accessibilityHidden(true)
-                Text("GRID 5 M").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
+                Text("Grid 5 m").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
                     .offset(x: RvSpace.m, y: RvSpace.m).accessibilityHidden(true)
                 // Stage label, centred on the stage block.
-                Text("STAGE").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
+                Text("Stage").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
                     .frame(width: px(plan.stage.x1) - px(plan.stage.x0), height: pz(plan.stage.z1) - pz(plan.stage.z0))
                     .offset(x: px(plan.stage.x0), y: pz(plan.stage.z0))
                     .accessibilityHidden(true)
@@ -169,7 +169,7 @@ private struct ZoneTile: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 3)
-        let price = offer.map { Fmt.rupees($0.price) } ?? "SOLD OUT"
+        let price = offer.map { Fmt.rupees($0.price) } ?? "Sold out"
         Button(action: onTap) {
             VStack(spacing: 0) {
                 HStack(spacing: RvSpace.xs) {
@@ -181,7 +181,7 @@ private struct ZoneTile: View {
                 Spacer(minLength: 0)
                 HStack(spacing: RvSpace.xs) {
                     if held {
-                        Text("YOU").rvStyle(RvType.monoS).foregroundStyle(Rv.background)
+                        Text("You").rvStyle(RvType.monoS).foregroundStyle(Rv.background)
                             .padding(.horizontal, RvSpace.xs)
                             .background(RoundedRectangle(cornerRadius: 2).fill(zone.color))
                     } else {
@@ -189,7 +189,7 @@ private struct ZoneTile: View {
                     }
                     Spacer(minLength: 0)
                     if let left {
-                        Text("\(left) LEFT").rvStyle(RvType.monoS)
+                        Text("\(left) left").rvStyle(RvType.monoS)
                             .foregroundStyle(left <= 20 ? Rv.warning : Rv.textDim).lineLimit(1)
                     }
                 }
@@ -293,7 +293,7 @@ struct StageView: View {
             .aspectRatio(0.86, contentMode: .fit)
             .background(Color(hex: 0x07070A))
             .overlay(alignment: .topLeading) {
-                Text("VIEW FROM \(zone.name)").rvStyle(RvType.monoS).foregroundStyle(zone.color)
+                Text("View from \(zone.name)").rvStyle(RvType.monoS).foregroundStyle(zone.color)
                     .padding(.horizontal, RvSpace.s).padding(.vertical, RvSpace.xxs)
                     .background(RoundedRectangle(cornerRadius: 3).fill(Rv.background.opacity(0.7)))
                     .padding(RvSpace.m)
@@ -333,7 +333,7 @@ private struct LookTrack: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: RvRadius.s)
         ZStack(alignment: .top) {
-            Text("DRAG TO LOOK AROUND").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).padding(.top, RvSpace.xs)
+            Text("Drag to look around").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).padding(.top, RvSpace.xs)
             Canvas { ctx, size in
                 let y = size.height - 8
                 for i in 0...24 {

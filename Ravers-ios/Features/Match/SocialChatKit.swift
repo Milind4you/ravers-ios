@@ -29,7 +29,7 @@ struct ChatUnlockLabel: View {
             let open = total == 0
             HStack(spacing: RvSpace.xs + RvSpace.xxs) {
                 Image(systemName: open ? "bubble.left.and.bubble.right" : "lock.fill").font(.system(size: 11, weight: .semibold))
-                Text(open ? "CHAT OPEN" : String(format: "CHAT OPENS IN %d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60))
+                Text(open ? "Chat open" : String(format: "Chat opens in %d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60))
                     .rvStyle(RvType.monoS).lineLimit(1)
             }
             .foregroundStyle(color)
@@ -60,7 +60,7 @@ struct SocialMessageBubble: View {
     private var footer: String {
         switch state {
         case .sending: "Sending…"
-        case .failed: "FAILED — TAP TO RETRY"
+        case .failed: "Failed — tap to retry"
         case .waiting: "Waiting for internet…"
         case .nearby: "\(SocialTime.time(sentAt)) · Sent nearby"
         case nil: SocialTime.time(sentAt)
@@ -75,7 +75,7 @@ struct SocialMessageBubble: View {
             if isMine { Spacer(minLength: RvSpace.xxxl) }
             VStack(alignment: isMine ? .trailing : .leading, spacing: RvSpace.xs) {
                 if let sender, !isMine {
-                    Text(sender.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.redText).lineLimit(1)
+                    Text(sender).rvStyle(RvType.monoS).foregroundStyle(Rv.redText).lineLimit(1)
                 }
                 Text(text).rvStyle(RvType.body).foregroundStyle(isMine ? Rv.onRed : Rv.text)
                     .textSelection(.enabled)
@@ -150,7 +150,7 @@ struct SocialChatComposer: View {
                         }
                     }
                     .frame(width: RvSpace.touch, height: RvSpace.touch)
-                    .glassEffect(canSend ? RvGlass.primary : RvGlass.standard, in: Circle())
+                    .rvRedFill(canSend, in: Circle())
                 }
                 .buttonStyle(RvGlassPressStyle())
                 .disabled(!canSend)
@@ -205,7 +205,7 @@ struct SocialDialog<Content: View>: View {
             Rv.scrim.ignoresSafeArea().onTapGesture(perform: onDismiss)
                 .accessibilityAddTraits(.isButton).accessibilityLabel("Dismiss")
             VStack(alignment: .leading, spacing: RvSpace.m) {
-                Text(title.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text)
+                Text(title).rvStyle(RvType.displayS).foregroundStyle(Rv.text)
                     .accessibilityAddTraits(.isHeader)
                 if let message {
                     Text(message).rvStyle(RvType.body).foregroundStyle(Rv.textMuted)

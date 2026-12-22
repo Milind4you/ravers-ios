@@ -26,6 +26,8 @@ final class AuthViewModel {
     private(set) var isSigningIn = false
     var showLoginSuccess = false
     private var isSigningOut = false
+    /// Runs while still signed in, before the sign-in goes: clears offline chat from this phone.
+    var beforeSignOut: (() async -> Void)?
     private let service: any AuthServicing
     private var listenTask: Task<Void, Never>?
 
@@ -177,6 +179,16 @@ final class AuthViewModel {
         guard !isLoading else { return }
         isSigningOut = true
         defer { isSigningOut = false }
+        if let clear = beforeSignOut {
+            beforeSignOut = nil
+            // Never waits long for the server: the phone itself is cleared first.
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await clear() }
+                group.addTask { try? await Task.sleep(for: .seconds(4)) }
+                await group.next()
+                group.cancelAll()
+            }
+        }
         // The SDK clears local credentials before attempting server revocation.
         try? await service.signOut()
         userID = nil

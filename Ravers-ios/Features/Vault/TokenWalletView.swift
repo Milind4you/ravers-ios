@@ -152,7 +152,7 @@ private struct TokenWalletContentView: View {
                 VStack(alignment: .leading, spacing: 26) {
                     if store.isDemo {
                         VStack(alignment: .leading, spacing: 7) {
-                            Text("DEMO WALLET · LOCAL TEST").font(.rvMono(11)).tracking(0.8).foregroundStyle(Color.orange)
+                            Text("Demo wallet · local test").font(.rvMono(11)).tracking(0.8).foregroundStyle(Color.orange)
                             Text("200 test tokens to try sharing. Both phones must use Demo mode. These credits have no real value and do not change Supabase balances.")
                                 .font(.brand(.footnote)).foregroundStyle(Color.rvTextMuted)
                         }
@@ -162,7 +162,7 @@ private struct TokenWalletContentView: View {
                     HStack(spacing: 14) {
                         RaversTokenIcon(size: 56)
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("YOUR EVENT TOKENS").font(.rvDisplay(23)).foregroundStyle(Color.rvText)
+                            Text("Your event tokens").font(.rvDisplay(23)).foregroundStyle(Color.rvText)
                             Text("Scan. Share. Keep the night moving.").font(.rvBody(13)).foregroundStyle(Color.rvTextMuted)
                         }
                     }
@@ -189,7 +189,7 @@ private struct TokenWalletContentView: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("EVENT WALLETS").font(.rvMono(12)).tracking(1).foregroundStyle(Color.rvTextMuted)
+                        Text("Event wallets").font(.rvMono(12)).tracking(1).foregroundStyle(Color.rvTextMuted)
                         if store.wallets.isEmpty {
                             VStack(alignment: .leading, spacing: 9) {
                                 Text("No event tokens yet").font(.brand(.headline)).foregroundStyle(Color.rvText)
@@ -206,7 +206,7 @@ private struct TokenWalletContentView: View {
                                             .font(.brand(.footnote)).foregroundStyle(Color.rvTextMuted)
                                     }
                                     Spacer()
-                                    if wallet.expires_at <= .now { Text("EXPIRED").font(.rvMono(10)).foregroundStyle(Color.rvRed) }
+                                    if wallet.expires_at <= .now { Text("Expired").font(.rvMono(10)).foregroundStyle(Color.rvRed) }
                                 }
                                 HStack {
                                     walletValue("Available online", amount: wallet.available())
@@ -276,7 +276,7 @@ private struct TokenWalletContentView: View {
     }
     private var history: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("ACTIVITY").font(.rvMono(12)).tracking(1).foregroundStyle(Color.rvTextMuted)
+            Text("Activity").font(.rvMono(12)).tracking(1).foregroundStyle(Color.rvTextMuted)
             if store.transfers.isEmpty && store.journal.snapshot.transfers.isEmpty {
                 Text("Your sent and received tokens will appear here.").font(.rvBody(14)).foregroundStyle(Color.rvTextMuted)
             }

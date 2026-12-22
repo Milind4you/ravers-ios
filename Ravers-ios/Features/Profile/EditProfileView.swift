@@ -23,7 +23,7 @@ struct EditProfileView: View {
 
     var body: some View {
         ProfileSubpage("Edit profile") {
-            TextAction("SAVE", enabled: draft != nil && !isSaving) { save() }
+            TextAction("Save", enabled: draft != nil && !isSaving) { save() }
         } content: {
             if let binding = Binding($draft) {
                 form(binding)
@@ -51,32 +51,32 @@ struct EditProfileView: View {
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: "camera.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(Rv.onRed)
                             .frame(width: 30, height: 30)
-                            .glassEffect(RvGlass.primary, in: Circle())
+                            .rvRedFill(in: Circle())
                     }
             }
             .buttonStyle(RvPressStyle(scale: 0.95))
             .accessibilityLabel("Change profile photo")
             VStack(alignment: .leading, spacing: RvSpace.xs) {
                 let name = p.displayName.trimmingCharacters(in: .whitespaces)
-                Text((name.isEmpty ? "Your name" : name).uppercased()).rvStyle(RvType.displayS)
+                Text((name.isEmpty ? "Your name" : name)).rvStyle(RvType.displayS)
                     .foregroundStyle(name.isEmpty ? Rv.textDim : Rv.text).lineLimit(2)
                 let handle = p.handle.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "@"))
                 Text(handle.isEmpty ? "@yourhandle" : "@\(handle)").rvStyle(RvType.mono).foregroundStyle(Rv.textMuted).lineLimit(1)
-                Eyebrow("MEMBER SINCE \(p.memberSince.uppercased())", color: Rv.textDim)
+                Eyebrow("Member since \(p.memberSince.uppercased())", color: Rv.textDim)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
 
         VStack(alignment: .leading, spacing: RvSpace.m) {
             SectionHeader("Details")
-            ProfileField(label: "DISPLAY NAME", text: d.displayName, placeholder: "Your name", symbol: "person",
+            ProfileField(label: "Display name", text: d.displayName, placeholder: "Your name", symbol: "person",
                          capitalization: .words, enabled: !isSaving)
-            ProfileField(label: "HANDLE", text: d.handle, placeholder: "yourhandle", symbol: "at", enabled: !isSaving,
-                         hint: "3–24 characters: letters, numbers, dots or underscores.")
-            ProfileField(label: "EMAIL", text: d.email, placeholder: "you@email.com", symbol: "envelope", keyboard: .emailAddress,
+            ProfileField(label: "Handle", text: d.handle, placeholder: "yourhandle", symbol: "at", enabled: !isSaving,
+                         hint: "3 to 24 characters: letters, numbers, dots or underscores.")
+            ProfileField(label: "Email", text: d.email, placeholder: "you@email.com", symbol: "envelope", keyboard: .emailAddress,
                          enabled: !isSaving, hint: "Pass confirmations and receipts go here.")
-            ProfileField(label: "CITY", text: d.city, placeholder: "Your city", symbol: "location", capitalization: .words, enabled: !isSaving)
-            ProfileField(label: "PHONE NUMBER", text: d.phone, placeholder: "+91 00000 00000", symbol: "phone", keyboard: .phonePad,
+            ProfileField(label: "City", text: d.city, placeholder: "Your city", symbol: "location", capitalization: .words, enabled: !isSaving)
+            ProfileField(label: "Phone number", text: d.phone, placeholder: "+91 00000 00000", symbol: "phone", keyboard: .phonePad,
                          enabled: !isSaving)
         }
 
@@ -102,7 +102,7 @@ struct EditProfileView: View {
             d.wrappedValue.venues = toggled(p.venues, $0)
         }
 
-        RvButton("SAVE CHANGES", loading: isSaving) { save() }.padding(.top, RvSpace.s)
+        RvButton("Save changes", loading: isSaving) { save() }.padding(.top, RvSpace.s)
     }
 
     private func toggled(_ list: [String], _ value: String) -> [String] {
@@ -140,7 +140,7 @@ struct EditProfileView: View {
                     VStack(spacing: RvSpace.s) {
                         Image(systemName: "plus").font(.system(size: 22)).foregroundStyle(Rv.text)
                         Text(title).rvStyle(RvType.label).foregroundStyle(Rv.text)
-                        Eyebrow("REQUIRED", color: Rv.red)
+                        Eyebrow("Required", color: Rv.red)
                     }
                 }
             }

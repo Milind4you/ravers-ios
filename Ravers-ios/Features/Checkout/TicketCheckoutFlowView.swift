@@ -60,6 +60,7 @@ private struct BookingForm: View {
     @State private var gatewayMode = GatewayConfig.mode
     /// The simulated "RAVERS.IN Pay" sheet (dummy gateway, debug builds only).
     @State private var testPhase: TestPaymentPhase?
+    @State private var askPhone = false
 
     init(event: Event, tiers: [Pass], initialTierID: String?, onFinish: @escaping () -> Void, onBooked: @escaping (Ticket) -> Void) {
         self.event = event; self.tiers = tiers; self.onFinish = onFinish; self.onBooked = onBooked
@@ -72,11 +73,14 @@ private struct BookingForm: View {
     private var selectedTier: Pass? { tiers.first { $0.id == selectedTierID && $0.remaining != 0 } }
     private var maxQuantity: Int { maxTicketQuantity(for: selectedTier) }
     private var qty: Int { min(max(1, quantity), maxQuantity) }
-    /// The booking's total: the pass price times the number of passes.
+    /// The pass price times the number of passes, before GST.
     private var price: Int { (selectedTier?.price ?? 0) * qty }
+    private var gst: Int { PassGst.gst(price) }
+    /// What the booking costs, GST included: the amount every button, token check and payment uses.
+    private var total: Int { price + gst }
     private var hasEnded: Bool { event.date <= .now }
     private var tokenOption: CheckoutTokenOption? {
-        wallet.isEnabled ? CheckoutTokenOption(balance: wallet.balance, total: price) : nil
+        wallet.isEnabled ? CheckoutTokenOption(balance: wallet.balance, total: total) : nil
     }
     private var payingWithTokens: Bool { tokensSelected && tokenOption?.enabled == true }
     private var enabled: Bool { !vault.isBusy && selectedTier != nil && price > 0 && !hasEnded }
@@ -85,8 +89,14 @@ private struct BookingForm: View {
         CheckoutScaffold {
             CheckoutHeader(title: "Book pass", eyebrow: "Pass · Payment", closeEnabled: !isBooking, onClose: onFinish)
         } bottom: {
-            CheckoutTotalRow(label: qty == 1 ? "Total · 1 entry" : "Total · \(qty) entries", amount: price)
-            RvButton(payingWithTokens ? "PAY \(CheckoutCopy.tokens(price)) TOKENS" : "PROCEED TO PAY · \(Fmt.rupees(price))",
+            if gst > 0 {
+                VStack(spacing: RvSpace.xxs) {
+                    amountLine(qty == 1 ? "Pass before GST" : "\(qty) passes before GST", price)
+                    amountLine("GST (\(PassGst.percent)%)", gst)
+                }
+            }
+            CheckoutTotalRow(label: qty == 1 ? "Total · 1 entry" : "Total · \(qty) entries", amount: total)
+            RvButton(payingWithTokens ? "Pay \(CheckoutCopy.tokens(total)) tokens" : "Proceed to pay · \(Fmt.rupees(total))",
                      enabled: enabled, loading: isBooking, symbol: "lock.fill") {
                 Task { await proceed() }
             }
@@ -94,7 +104,7 @@ private struct BookingForm: View {
             RvCard {
                 VStack(alignment: .leading, spacing: RvSpace.s) {
                     Eyebrow(EventFmt.dateBadge(event.date) + " · " + EventFmt.time(event.date), color: Rv.red)
-                    Text(event.name.uppercased()).rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(2)
+                    Text(event.name).rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(2)
                     Text("\(event.venue), \(event.city)").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
                 }
                 .accessibilityElement(children: .combine)
@@ -113,8 +123,11 @@ private struct BookingForm: View {
                             if !meta.isEmpty { Text(meta).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(2) }
                         }
                         Spacer(minLength: 0)
-                        PriceText(amount: tier.price)
+                        PriceText(amount: PassGst.withGst(tier.price))
                     }
+                }
+                if tiers.contains(where: { $0.price > 0 }) {
+                    Text(PassGst.note).rvStyle(RvType.caption).foregroundStyle(Rv.textMuted)
                 }
             }
             if let tier = selectedTier {
@@ -145,11 +158,12 @@ private struct BookingForm: View {
         }
         .overlay {
             if let testPhase {
-                TestPaymentGateway(amount: price, phase: testPhase, onPay: { Task { await payTest() } },
+                TestPaymentGateway(amount: total, phase: testPhase, onPay: { Task { await payTest() } },
                                    onCancel: { if !isBooking { self.testPhase = nil } })
             }
         }
         .animation(.easeOut(duration: 0.2), value: testPhase)
+        .phonePrompt($askPhone) { phone in Task { await proceed(phone: phone) } }
         .task { gatewayMode = await GatewayConfig.refresh() }
         .interactiveDismissDisabled(isBooking || testPhase != nil)
         .onChange(of: selectedTierID) { _, _ in requestID = UUID() }
@@ -157,7 +171,18 @@ private struct BookingForm: View {
         .task { await wallet.refresh() }
     }
 
-    private func proceed() async {
+    private func amountLine(_ label: String, _ amount: Int) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            Text(Fmt.rupees(amount)).monospacedDigit()
+        }
+        .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// `phone`: the number the user just typed, after the server asked for one.
+    private func proceed(phone: String? = nil) async {
         guard !isBooking, enabled, let tier = selectedTier else { return }
         if !payingWithTokens {
             // Card / UPI: the dummy gateway keeps the simulated sheet; Cashfree pays for real.
@@ -171,11 +196,16 @@ private struct BookingForm: View {
         errorMessage = nil
         defer { isBooking = false }
         let payingTokens = payingWithTokens
+        let shown = total
         let booked: Ticket
         do {
             booked = try await vault.bookTicket(id: requestID, event: event, tier: tier, quantity: qty)
         } catch {
             reject((error as? LocalizedError)?.errorDescription ?? "We couldn't save your booking. Please try again.")
+            return
+        }
+        if let changed = PassGst.priceChange(booked, shown: shown) {
+            reject(changed)
             return
         }
         if payingTokens {
@@ -192,7 +222,7 @@ private struct BookingForm: View {
             return
         }
         do {
-            switch try await GatewayCheckout.payTicket(booked.id) {
+            switch try await GatewayCheckout.payTicket(booked.id, phone: phone) {
             case .paid:
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 var paid = booked
@@ -201,6 +231,8 @@ private struct BookingForm: View {
                 await vault.load()
             case .pending:
                 errorMessage = CheckoutCopy.paymentProcessing
+            case .phoneRequired:
+                askPhone = true
             case .failed(let message):
                 reject(message)
             }
@@ -244,11 +276,11 @@ private struct BookingSavedView: View {
 
     var body: some View {
         CheckoutConfirmedLayout(
-            symbol: "ticket.fill", eyebrow: "// Booking confirmed", title: "YOU'RE ON THE LIST",
+            symbol: "ticket.fill", eyebrow: "// Booking confirmed", title: "You're on the list",
             message: saved.paymentMethod == "tokens" ? "Paid with Rave Tokens. Your pass is saved in Vault → Passes."
                 : saved.paymentStatus == "paid" ? "Payment received. Your pass is saved in Vault → Passes."
                 : "Test payment approved. No money was charged. Your booking is saved in Vault → Passes.",
-            buttonTitle: "VIEW MY PASS", onDone: onCompleted
+            buttonTitle: "View my pass", onDone: onCompleted
         ) {
             CheckoutReceiptRow(label: "Booking") {
                 Text(String(saved.id.suffix(8)).uppercased()).rvStyle(RvType.mono).foregroundStyle(Rv.text).textSelection(.enabled)
@@ -265,7 +297,7 @@ private struct BookingSavedView: View {
         } extra: {
             // Wallet (Rave Tokens): only for an open wallet event with the flag on.
             if wallet.kicks(for: saved.event.id) != nil {
-                LoadTokensPromptCard(message: "Load Rave Tokens now — skip the bar queue") { showLoadKicks = true }
+                LoadTokensPromptCard(message: "Load Rave Tokens now, skip the bar queue") { showLoadKicks = true }
             }
         }
         .task { if wallet.isEnabled && wallet.openEvents.isEmpty && !wallet.isLoading { await wallet.refresh() } }

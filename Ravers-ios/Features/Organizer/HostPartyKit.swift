@@ -8,7 +8,7 @@ func hostPartyWhen(_ start: Date?, _ end: Date?) -> String? {
     var text = Fmt.dateBadge(start)
     if let end {
         text += " – " + end.formatted(date: .omitted, time: .shortened).uppercased()
-        if !Calendar.current.isDate(end, inSameDayAs: start) { text += " (NEXT DAY)" }
+        if !Calendar.current.isDate(end, inSameDayAs: start) { text += " (Next day)" }
     }
     return text
 }
@@ -29,7 +29,7 @@ struct HostStatusPill: View {
     var body: some View {
         HStack(spacing: RvSpace.xs) {
             Circle().fill(status == .published ? Rv.red : tint).frame(width: 6, height: 6)
-            Text(status.label.uppercased()).rvStyle(RvType.monoS).foregroundStyle(tint).lineLimit(1)
+            Text(status.label).rvStyle(RvType.monoS).foregroundStyle(tint).lineLimit(1)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(Capsule().fill(status == .published ? Rv.red.opacity(0.18) : tint.opacity(0.12)))
@@ -65,7 +65,7 @@ struct HostTierTable: View {
                     Text(tier.name.isEmpty ? "Ticket \(i + 1)" : tier.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Text("× \(Fmt.number(tier.quantity))").rvStyle(RvType.mono).foregroundStyle(Rv.textMuted)
-                    Text(tier.price == 0 ? "FREE" : Fmt.rupees(tier.price)).rvStyle(RvType.price).foregroundStyle(Rv.text)
+                    Text(tier.price == 0 ? "Free" : Fmt.rupees(tier.price)).rvStyle(RvType.price).foregroundStyle(Rv.text)
                         .frame(minWidth: 72, alignment: .trailing)
                 }
                 .padding(.vertical, RvSpace.s)
@@ -73,7 +73,7 @@ struct HostTierTable: View {
             }
         }
         .padding(.horizontal, RvSpace.m)
-        .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
+        .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: RvRadius.s).stroke(Rv.hairline))
     }
 }
@@ -164,7 +164,7 @@ struct HostPickerField: View {
             }
             .padding(.horizontal, RvSpace.l)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
+            .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: RvRadius.s).stroke(Rv.border))
             .overlay {
                 Group {

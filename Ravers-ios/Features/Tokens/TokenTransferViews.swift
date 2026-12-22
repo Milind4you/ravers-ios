@@ -118,7 +118,7 @@ struct TokenSendView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("SEND TO").font(.rvMono(12)).tracking(1).foregroundStyle(Color.rvTextMuted)
+                        Text("Send to").font(.rvMono(12)).tracking(1).foregroundStyle(Color.rvTextMuted)
                         Text(receiver?.display_name ?? "Receiver").font(.rvDisplay(28)).foregroundStyle(Color.rvText)
                         Text("Verify this name with the person receiving.").font(.brand(.footnote)).foregroundStyle(Color.rvTextMuted)
                     }
@@ -210,7 +210,7 @@ struct TokenTransferReceiptView: View {
             ScrollView {
                 VStack(spacing: 24) {
                     if store.isDemo {
-                        Text("DEMO · LOCAL TEST ONLY").font(.rvMono(11)).foregroundStyle(Color.orange)
+                        Text("Demo · local test only").font(.rvMono(11)).foregroundStyle(Color.orange)
                     }
                     Image(systemName: confirmed ? "checkmark.circle.fill" : rejected ? "xmark.circle.fill" : "clock.fill")
                         .font(.brand(size: 82, weight: .medium))
@@ -232,7 +232,7 @@ struct TokenTransferReceiptView: View {
                              : "The receiver saved the payment. Tokens remain pending and cannot be spent until verification completes online.")
                             .font(.rvBody(15)).foregroundStyle(Color.rvTextMuted).multilineTextAlignment(.center)
                         VStack(spacing: 8) {
-                            Text("TRANSFER REFERENCE").font(.rvMono(10)).tracking(1)
+                            Text("Transfer reference").font(.rvMono(10)).tracking(1)
                             Text(transferID).font(.brand(size: 11, design: .monospaced)).textSelection(.enabled)
                             Text(entry.createdAt.formatted(date: .abbreviated, time: .shortened)).font(.brand(.footnote))
                         }.foregroundStyle(Color.rvTextMuted).padding(.top, 12)

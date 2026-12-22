@@ -58,7 +58,7 @@ struct ExtraTicketsView: View {
                         .overlay(Capsule().stroke(Rv.border))
                     }
                     Spacer()
-                    Text("\(shown.count) LISTED").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
+                    Text("\(shown.count) listed").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
                 }
                 if let actionError { RvBanner(message: actionError) }
                 CommunityListState(loaded: listings.loaded, isEmpty: shown.isEmpty, error: listings.error,
@@ -152,7 +152,7 @@ struct TicketListingCard: View {
                     Label("\(listing.tierName) × \(listing.quantity) \(listing.quantity == 1 ? "ticket" : "tickets")", systemImage: "tag.fill")
                         .rvStyle(RvType.titleS).foregroundStyle(Color(hex: 0x8F7CFF)).lineLimit(1)
                     Spacer(minLength: RvSpace.s)
-                    Text(listing.priceEach == 0 ? "FREE" : Fmt.rupees(listing.priceEach * listing.quantity))
+                    Text(listing.priceEach == 0 ? "Free" : Fmt.rupees(listing.priceEach * listing.quantity))
                         .rvStyle(RvType.readoutM).foregroundStyle(Rv.success)
                 }
                 HStack(spacing: RvSpace.s) {
@@ -178,17 +178,17 @@ struct TicketListingCard: View {
         if listing.isMine {
             HStack(spacing: RvSpace.s) {
                 if listing.status == "active" {
-                    RvButton("MARK SOLD", variant: .secondary, loading: busy, height: 40) { onStatus("sold") }
-                    RvButton("REMOVE", variant: .ghost, enabled: !busy, height: 40) { onStatus("withdrawn") }
+                    RvButton("Mark sold", variant: .secondary, loading: busy, height: 40) { onStatus("sold") }
+                    RvButton("Remove", variant: .ghost, enabled: !busy, height: 40) { onStatus("withdrawn") }
                 } else {
                     Text(listing.status == "sold" ? "SOLD" : "REMOVED").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
                     Spacer()
-                    RvButton("RELIST", variant: .secondary, loading: busy, height: 40) { onStatus("active") }.frame(width: 120)
+                    RvButton("Relist", variant: .secondary, loading: busy, height: 40) { onStatus("active") }.frame(width: 120)
                 }
             }
         } else {
             HStack(spacing: RvSpace.s) {
-                RvButton("MESSAGE SELLER", loading: busy, symbol: "bubble.left.fill", height: 40, action: onContact)
+                RvButton("Message seller", loading: busy, symbol: "bubble.left.fill", height: 40, action: onContact)
                 Menu {
                     Button("Report and block \(listing.seller.name)", systemImage: "flag", role: .destructive, action: onReport)
                 } label: {
@@ -224,7 +224,7 @@ struct SellTicketSheet: View {
     }
 
     var body: some View {
-        CommunitySheet(title: "Sell a ticket", action: "LIST TICKET", busy: busy, canSubmit: valid, error: error,
+        CommunitySheet(title: "Sell a ticket", action: "List ticket", busy: busy, canSubmit: valid, error: error,
                        onClose: { dismiss() }, onSubmit: submit) {
             PartyPickerField(selection: $party, city: city)
             CommunityField(title: "Ticket type", text: $tier, prompt: "GA, VIP, Phase 1…", limit: 40)

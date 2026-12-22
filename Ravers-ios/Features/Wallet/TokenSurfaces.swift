@@ -78,10 +78,10 @@ struct PassTokensRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             if kicks.canPay {
-                RvButton("PAY", height: RvSpace.touch, action: onPay).frame(maxWidth: 120)
+                RvButton("Pay", height: RvSpace.touch, action: onPay).frame(maxWidth: 120)
             }
             if GatewayConfig.tokenLoadsShown {
-                RvButton("LOAD", variant: .secondary, symbol: "plus", height: RvSpace.touch, action: onLoad).frame(maxWidth: 120)
+                RvButton("Load", variant: .secondary, symbol: "plus", height: RvSpace.touch, action: onLoad).frame(maxWidth: 120)
             }
         }
     }
@@ -103,7 +103,7 @@ struct LoadTokensPromptCard: View {
                         Text("\(RaveTokens.rateNote) · \(RaveTokens.expiryNote)").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
                     }
                     .accessibilityElement(children: .combine)
-                    RvButton("LOAD TOKENS", variant: .secondary, symbol: "plus", height: RvSpace.touch, action: onLoad)
+                    RvButton("Load tokens", variant: .secondary, symbol: "plus", height: RvSpace.touch, action: onLoad)
                 }
             }
         }
@@ -217,13 +217,13 @@ struct LivePayBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: RvSpace.xs) {
                         LiveDot()
-                        Text("LIVE").rvStyle(RvType.eyebrow).foregroundStyle(Rv.onRed).lineLimit(1)
+                        Text("Live").rvStyle(RvType.eyebrow).foregroundStyle(Rv.onRed).lineLimit(1)
                     }
                     Text(event.name).rvStyle(RvType.titleS).foregroundStyle(Rv.onRed).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 RaveTokenAmount(amount: wallet.balance, color: Rv.onRed, unitColor: Rv.onRed)
-                Text("PAY ›").rvStyle(RvType.button).foregroundStyle(Rv.onRed).lineLimit(1)
+                Text("Pay ›").rvStyle(RvType.button).foregroundStyle(Rv.onRed).lineLimit(1)
             }
             .padding(.horizontal, RvSpace.l)
             .frame(height: 56)
@@ -281,6 +281,15 @@ final class PayShortcut {
 
 /// Receives Home Screen quick actions (cold launch and while running) for the SwiftUI app.
 final class RaversAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        OfflineNotifier.shared.listen()
+        // iOS may start the app in the background for Bluetooth, with no screen: offline chat picks up from here.
+        if let user = OfflineChatControl.shared.userID {
+            _ = SquadStore.live(userID: user) { NearbyDeviceKey.load(userID: user.uuidString) }
+        }
+        return true
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let item = options.shortcutItem { Task { @MainActor in _ = PayShortcut.shared.handle(item) } }

@@ -72,7 +72,7 @@ struct DlIconButton: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 18, weight: .regular)).foregroundStyle(tint)
                 .frame(width: 40, height: 40)
-                .glassEffect(RvGlass.standard, in: Circle())
+                .rvFlatGlass(RvGlass.standard, in: Circle())
                 .frame(width: Dl.target, height: Dl.target)
                 .overlay(alignment: .topTrailing) { DlBadge(count: badge).offset(x: -2, y: 2) }
                 .contentShape(Rectangle())
@@ -122,7 +122,7 @@ struct DlButton: View {
         Button(action: action) {
             Text(title).rvStyle(DlType.button).foregroundStyle(ghost ? Dl.bone : Dl.onPearl)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .glassEffect(ghost ? RvGlass.standard : .regular.tint(Dl.pearl).interactive(), in: Capsule())
+                .rvFlatGlass(ghost ? RvGlass.standard : .regular.tint(Dl.pearl).interactive(), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(RvGlassPressStyle()).disabled(!enabled).opacity(enabled ? 1 : 0.4)

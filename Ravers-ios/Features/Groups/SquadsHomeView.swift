@@ -23,9 +23,9 @@ struct SquadsEntryCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("Offline Groups").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
-                        Text("NEW").rvStyle(RvType.monoS).foregroundStyle(Rv.redText)
+                        Text("New").rvStyle(RvType.monoS).foregroundStyle(Rv.redText)
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .overlay(Capsule().stroke(Rv.red.opacity(0.5)))
+                            .overlay(Capsule().stroke(Rv.hairline14))
                     }
                     Text(subtitle).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(2)
                         .multilineTextAlignment(.leading)
@@ -44,7 +44,7 @@ struct SquadsEntryCard: View {
     }
 
     private var subtitle: String {
-        let n = store.squads.count
+        let n = store.friendGroups.count
         return n == 0 ? "Group chat with your crew, with or without signal."
                       : "\(n) \(n == 1 ? "group" : "groups") · works with or without signal"
     }
@@ -63,9 +63,9 @@ struct SquadsHomeView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: RvSpace.xl) {
                 RvTopBar("Offline Groups", onBack: { dismiss() }) {
-                    Text("BETA").rvStyle(RvType.monoS).foregroundStyle(Rv.redText)
+                    Text("Beta").rvStyle(RvType.monoS).foregroundStyle(Rv.redText)
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .overlay(Capsule().stroke(Rv.red.opacity(0.5)))
+                        .overlay(Capsule().stroke(Rv.hairline14))
                 }
                 .padding(.horizontal, -RvSpace.gutter + RvSpace.xs + 4)
                 hero
@@ -111,7 +111,7 @@ struct SquadsHomeView: View {
                 .clipped().grayscale(1).overlay(Color.black.opacity(0.6))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: RvSpace.s) {
-                Text("NO SIGNAL? NO PROBLEM").rvStyle(RvType.eyebrow).tracking(3).foregroundStyle(Color(hex: 0xFF6B72))
+                Text("No signal? No problem").rvStyle(RvType.eyebrow).tracking(3).foregroundStyle(Color(hex: 0xFF6B72))
                 Text("Your crew,\neven offline").rvStyle(RvType.displayL).foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 0) {
@@ -142,7 +142,7 @@ struct SquadsHomeView: View {
     @ViewBuilder private var groups: some View {
         VStack(alignment: .leading, spacing: RvSpace.m) {
             SectionHeader("Your groups")
-            if store.squads.isEmpty {
+            if store.friendGroups.isEmpty {
                 VStack(spacing: RvSpace.s) {
                     if !store.loaded {
                         RvLoader()
@@ -157,7 +157,7 @@ struct SquadsHomeView: View {
                 .overlay(RoundedRectangle(cornerRadius: RvRadius.m).stroke(Rv.hairline))
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(store.squads.enumerated()), id: \.element.id) { i, s in
+                    ForEach(Array(store.friendGroups.enumerated()), id: \.element.id) { i, s in
                         if i > 0 { RvDivider() }
                         Button { open = s.id } label: { row(s) }.buttonStyle(.plain)
                     }
@@ -256,7 +256,7 @@ struct SquadNameSheet: View {
         VStack(alignment: .leading, spacing: RvSpace.l) {
             Text(title).rvStyle(RvType.displayS).foregroundStyle(Rv.text).padding(.top, RvSpace.xl)
             VStack(alignment: .leading, spacing: RvSpace.xs) {
-                Text(field.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
+                Text(field).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
                 TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Rv.textDim))
                     .font(code ? .system(size: 22, weight: .bold, design: .monospaced) : RvType.body.font)
                     .textInputAutocapitalization(code ? .characters : .words)

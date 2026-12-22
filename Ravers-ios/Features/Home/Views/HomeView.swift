@@ -22,94 +22,98 @@ struct HomeView: View {
     @State private var path = NavigationPath()
     @Environment(\.jumpToTab) private var jumpToTab
     @State private var scrolled = false
-    @State private var entering = !homeEntrancePlayed
 
-    /// Hero: the flagship photo, full bleed, fading into black.
-    private let heroHeight: CGFloat = 600
-    /// Shelf tile width ("Just dropped"); catalog tiles split the row.
-    private let shelfTileWidth: CGFloat = 165
+    /// Shelf card width ("Just dropped"); catalog cards split the row.
+    private let shelfCardWidth: CGFloat = 156
 
-    private var tabTitles: [String] { model.categories.map { $0.title.displayCase } }
-    private var selectedTab: Int { max(0, model.categories.firstIndex { $0.id == model.selectedCategory } ?? 0) }
+    private var chipTitles: [String] { model.categories.map { $0.title.displayCase } }
+    private var selectedChip: Int { max(0, model.categories.firstIndex { $0.id == model.selectedCategory } ?? 0) }
     private var products: [Product] { model.filteredCatalog }
 
     var body: some View {
         NavigationStack(path: $path) {
             GeometryReader { geo in
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            if let hero = model.heroProduct {
-                                heroDrop(hero, safeTop: geo.safeAreaInsets.top) { selectCategory($0, proxy: proxy) }
-                            } else {
-                                VStack(spacing: 0) {
-                                    topBar(safeTop: geo.safeAreaInsets.top)
-                                    categoryTabs { model.selectedCategory = model.categories[$0].id }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        TabHeader("Shop", logo: true, plannerSlot: true) {
+                            CircleIconButton("heart", label: "Wishlist", dot: wishlist.count > 0) { showWishlist = true }
+                                .accessibilityValue(wishlist.count > 0 ? "\(wishlist.count) saved" : "")
+                            CircleIconButton("cart", label: "Cart", dot: vault.count > 0) {
+                                if let jumpToTab { jumpToTab(.vault(.holding)) } else { path.append(HomeRoute.vault) }
+                            }
+                            .accessibilityValue(vault.count > 0 ? "\(vault.count) \(vault.count == 1 ? "item" : "items")" : "")
+                        }
+
+                        if let hero = model.heroProduct { dropHero(hero) }
+
+                        if !model.newDrops.isEmpty {
+                            SectionHeader("Just dropped")
+                                .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl).padding(.bottom, RvSpace.xs)
+                            ScrollView(.horizontal) {
+                                LazyHStack(alignment: .top, spacing: RvSpace.m) {
+                                    ForEach(model.newDrops) { drop in
+                                        card(drop).frame(width: shelfCardWidth)
+                                    }
+                                }
+                                .padding(.horizontal, RvSpace.gutter)
+                            }
+                            .scrollIndicators(.hidden)
+                        }
+
+                        catalogHeader
+                        ScrollView(.horizontal) {
+                            HStack(spacing: RvSpace.s) {
+                                ForEach(chipTitles.indices, id: \.self) { i in
+                                    RvSelectChip(text: chipTitles[i], selected: i == selectedChip) {
+                                        withAnimation(.easeOut(duration: 0.15)) { model.selectedCategory = model.categories[i].id }
+                                    }
                                 }
                             }
+                            .padding(.horizontal, RvSpace.gutter)
+                        }
+                        .scrollIndicators(.hidden)
+                        .padding(.top, RvSpace.xs).padding(.bottom, RvSpace.l)
 
-                            if !model.newDrops.isEmpty {
-                                SectionTitle(text: "Just dropped")
-                                    .padding(.horizontal, Dl.margin).padding(.top, Dl.s5).padding(.bottom, Dl.s4)
-                                    .storeExposure()
-                                ScrollView(.horizontal) {
-                                    LazyHStack(alignment: .top, spacing: 12) {
-                                        ForEach(Array(model.newDrops.enumerated()), id: \.element.id) { index, drop in
-                                            tile(drop).frame(width: shelfTileWidth).dlStagger(index, play: entering)
-                                        }
-                                    }
-                                    .padding(.horizontal, Dl.margin)
-                                }
-                                .scrollIndicators(.hidden)
+                        if products.isEmpty {
+                            RvEmptyState(symbol: "tshirt", title: "Nothing in this category yet",
+                                         message: "New pieces land with every drop.", actionTitle: "Show all") {
+                                model.selectedCategory = "ALL"
                             }
-
-                            catalogHeader.id("catalog-header")
-                            categoryTabs { model.selectedCategory = model.categories[$0].id }
-                                .padding(.top, Dl.s1).padding(.bottom, Dl.s3)
-
-                            if products.isEmpty {
-                                EmptyRack { model.selectedCategory = "ALL" }
-                                    .padding(.horizontal, Dl.margin).padding(.vertical, Dl.s5)
-                            } else {
-                                ForEach(Array(pairs.enumerated()), id: \.element.first!.id) { index, pair in
-                                    HStack(alignment: .top, spacing: 12) {
-                                        ForEach(pair) { tile($0).frame(maxWidth: .infinity) }
-                                        if pair.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                                    }
-                                    .padding(.horizontal, Dl.margin).padding(.bottom, 14)
-                                    .dlStagger(index, play: entering)
+                        } else {
+                            ForEach(pairs, id: \.first!.id) { pair in
+                                HStack(alignment: .top, spacing: RvSpace.m) {
+                                    ForEach(pair) { card($0).frame(maxWidth: .infinity) }
+                                    if pair.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                                 }
+                                .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.xl)
                             }
                         }
-                        .padding(.bottom, Dl.s5)
+
+                        RvSignOff().padding(.horizontal, RvSpace.gutter)
                     }
-                    .scrollIndicators(.hidden)
-                    .ignoresSafeArea(edges: .top)
-                    .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, now in
-                        scrolled = now
-                    }
+                    .frame(maxWidth: 560).frame(maxWidth: .infinity)
                 }
-                // Once the hero scrolls away, nothing may run under the status bar.
+                .plannerScrollHide(.shop)
+                .scrollIndicators(.hidden)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, now in
+                    scrolled = now
+                }
+                // Nothing may run under the status bar once the list scrolls.
                 .overlay(alignment: .top) {
-                    Dl.black.frame(height: geo.safeAreaInsets.top).offset(y: -geo.safeAreaInsets.top)
-                        .opacity(scrolled ? 1 : 0).allowsHitTesting(false)
+                    Rv.background.frame(height: geo.safeAreaInsets.top).offset(y: -geo.safeAreaInsets.top)
+                        .opacity(scrolled ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .background(Dl.black.ignoresSafeArea())
+            .background(Rv.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .tabBarRoot()
             .navigationDestination(for: Product.self) { product in
                 ProductDetailView(product: product, related: model.catalog.filter { $0.id != product.id })
             }
             .navigationDestination(for: HomeRoute.self) { _ in VaultView() }
         }
         .fullScreenCover(isPresented: $showWishlist) { WishlistView() }
-        .task {
-            await model.load()
-            guard entering else { return }
-            homeEntrancePlayed = true
-            try? await Task.sleep(for: .milliseconds(1600))
-            entering = false
-        }
+        .task { await model.load() }
     }
 
     private var pairs: [[Product]] {
@@ -118,211 +122,73 @@ struct HomeView: View {
 
     private func open(_ product: Product) { path.append(product) }
 
-    private func selectCategory(_ i: Int, proxy: ScrollViewProxy) {
-        model.selectedCategory = model.categories[i].id
-        // From the hero, a category is a shortcut into the catalog.
-        withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo("catalog-header", anchor: .top) }
-    }
-
-    // MARK: Top bar
-
-    /// "ravers.in" wordmark (".in" light in bone-2) and the Wishlist and Vault icons with UV badges.
-    private func topBar(safeTop: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            Text("ravers\(Text(".in").fontWeight(.light).foregroundStyle(Dl.bone2))")
-                .font(RvFontFace.body(20, .bold)).tracking(-0.6).foregroundStyle(Dl.bone)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("RAVERS.IN").accessibilityAddTraits(.isHeader)
-            DlIconButton(symbol: wishlist.count > 0 ? "heart.fill" : "heart", label: "Wishlist", badge: wishlist.count) {
-                showWishlist = true
-            }
-            DlIconButton(symbol: "bag", label: "Vault", badge: vault.count) {
-                if let jumpToTab { jumpToTab(.vault(.holding)) } else { path.append(HomeRoute.vault) }
-            }
-        }
-        .frame(height: Dl.topBar)
-        .padding(.leading, Dl.margin).padding(.trailing, 12)
-        .padding(.top, safeTop)
-    }
-
-    // MARK: Hero
-
-    private func heroDrop(_ product: Product, safeTop: CGFloat, onTab: @escaping (Int) -> Void) -> some View {
-        let name = product.name.displayCase
-        return VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .top) {
-                Button { open(product) } label: {
-                    ZStack(alignment: .top) {
-                        Dl.black
-                        if let video = StoreMedia.video(for: product.imageName) {
-                            // A square clip under the top bar keeps it sharp; its dark edges melt into the page.
-                            StoreLoopVideo(url: video, poster: product.imageName, label: "\(name), the flagship drop")
-                                .aspectRatio(1, contentMode: .fit)
-                                .padding(.top, safeTop + 40)
-                        } else {
-                            DlPhoto(name: product.imageName, alignment: .top, label: "\(name), the flagship drop")
-                        }
+    /// The flagship drop: no card. The square loop runs the full width and fades into the page, then the
+    /// "Flagship drop" eyebrow, the name in Display M, a line about it, the price and "See the drop".
+    private func dropHero(_ product: Product) -> some View {
+        let name = Fmt.displayName(product.name)
+        return Button { open(product) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    if let video = StoreMedia.video(for: product.imageName) {
+                        StoreLoopVideo(url: video, poster: product.imageName, label: "\(name), the flagship drop")
+                    } else {
+                        DlPhoto(name: product.imageName, label: "\(name), the flagship drop")
                     }
-                    .dlFadeBottom()
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens \(name)")
-
-                DlTopScrim(height: safeTop + 166)
-                topBar(safeTop: safeTop)
-
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .dlFadeBottom()
                 VStack(alignment: .leading, spacing: 0) {
-                    Spacer(minLength: 0)
-                    Text(name).rvStyle(DlType.xl).foregroundStyle(Dl.bone).lineLimit(2)
-                        .minimumScaleFactor(0.6)
-                        .offset(x: -2)
-                        .accessibilityAddTraits(.isHeader)
-                        .dlStagger(1, play: entering)
+                    Eyebrow("Flagship drop")
+                    Text(name).rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(2)
+                        .padding(.top, RvSpace.m).accessibilityAddTraits(.isHeader)
                     if let description = product.description {
-                        Text(description).rvStyle(DlType.body).foregroundStyle(Dl.bone2).lineLimit(2)
-                            .padding(.top, 12)
-                            .dlStagger(2, play: entering)
+                        Text(description).rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted).lineLimit(2)
+                            .multilineTextAlignment(.leading).padding(.top, RvSpace.s)
                     }
+                    ViewThatFits(in: .horizontal) {
+                        HStack { RvPrice(amount: product.price, compareAt: product.compareAtPrice); Spacer(minLength: RvSpace.m); seeTheDrop }
+                        VStack(alignment: .leading, spacing: RvSpace.s) { RvPrice(amount: product.price, compareAt: product.compareAtPrice); seeTheDrop }
+                    }
+                    .padding(.top, RvSpace.l)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Dl.margin).padding(.bottom, 36)
-                .allowsHitTesting(false)
+                .padding(.horizontal, RvSpace.gutter)
             }
-            .frame(height: heroHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RvPressStyle(scale: 0.985))
+        .accessibilityHint("Opens \(name)")
+    }
 
-            // Categories sit under the photo, between seams. The photo itself opens the drop.
-            VStack(spacing: 0) {
-                DlSeam().padding(.horizontal, Dl.margin)
-                categoryTabs(onSelect: onTab).padding(.vertical, Dl.s2)
-                DlSeam().padding(.horizontal, Dl.margin)
-            }
-            .dlStagger(2, play: entering)
+    private var seeTheDrop: some View {
+        HStack(spacing: RvSpace.xs) {
+            Text("See the drop").rvStyle(RvType.labelStrong).foregroundStyle(Rv.text).lineLimit(1)
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Rv.textMuted)
         }
     }
 
-    // MARK: Sections
-
-    private func categoryTabs(onSelect: @escaping (Int) -> Void) -> some View {
-        ScrollView(.horizontal) {
-            DlTabs(titles: tabTitles, selected: selectedTab, onSelect: onSelect)
-                .padding(.horizontal, Dl.margin)
-        }
-        .scrollIndicators(.hidden)
-    }
-
+    /// "The catalog" with the live piece count on the right.
     private var catalogHeader: some View {
         let count = "\(products.count) \(products.count == 1 ? "piece" : "pieces")"
-        return HStack(alignment: .bottom, spacing: 0) {
-            SectionTitle(text: "The catalog").frame(maxWidth: .infinity, alignment: .leading)
-            Text(count).rvStyle(DlType.label).foregroundStyle(Dl.ash).lineLimit(1)
-                .padding(.bottom, 6)
+        return HStack(spacing: RvSpace.m) {
+            Text("The catalog").rvStyle(RvType.title).foregroundStyle(Rv.text).lineLimit(2)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(count).rvStyle(RvType.label).monospacedDigit().foregroundStyle(Rv.textMuted).lineLimit(1)
                 .contentTransition(.numericText())
                 .animation(.easeOut(duration: 0.2), value: products.count)
         }
-        .padding(.horizontal, Dl.margin).padding(.top, Dl.s6)
-        .storeExposure()
+        .frame(minHeight: RvSpace.touch)
+        .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl).padding(.bottom, RvSpace.xs)
     }
 
-    private func tile(_ product: Product) -> some View {
-        CatalogTile(product: product, saved: wishlist.contains(product),
-                    onOpen: { open(product) }, onToggleWishlist: { wishlist.toggle(product) })
-    }
-}
-
-// MARK: - Pieces
-
-/// A section title in display M (the scrolling store's second voice).
-private struct SectionTitle: View {
-    let text: String
-    var body: some View {
-        Text(text).rvStyle(DlType.m).foregroundStyle(Dl.bone).lineLimit(1).minimumScaleFactor(0.7)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// A brighten-on-press style: nothing scales (Android dlPress).
-private struct DlPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-/// A frameless catalogue tile: the photo (no radius), the name, the price (struck compare price
-/// in ash), "Partner" for Partner Key pieces, and a 48pt heart.
-private struct CatalogTile: View {
-    let product: Product
-    let saved: Bool
-    let onOpen: () -> Void
-    let onToggleWishlist: () -> Void
-
-    var body: some View {
-        let name = product.name.displayCase
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 0) {
-                    DlPhoto(name: product.imageName, label: name)
-                        .aspectRatio(165.0 / 170.0, contentMode: .fit)
-                        .background(Dl.lift)
-                    Text(name).rvStyle(DlType.strong).foregroundStyle(Dl.bone).lineLimit(1)
-                        .padding(.top, 10)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(DlPressStyle())
-            .accessibilityHint("Opens \(name)")
-
-            HStack(alignment: .top, spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    TilePrice(amount: product.price, compareAt: product.compareAtPrice)
-                    if product.isPartnerKey { Text("Partner").rvStyle(DlType.label).foregroundStyle(Dl.ash) }
-                }
-                .padding(.top, 2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                DlIconButton(symbol: saved ? "heart.fill" : "heart",
-                             label: saved ? "Remove \(product.name) from wishlist" : "Save \(product.name)",
-                             action: onToggleWishlist)
-                    .offset(x: 13, y: -6)
-                    .frame(height: 36, alignment: .top)
-            }
+    private func card(_ product: Product) -> some View {
+        RvProductCard(name: Fmt.displayName(product.name), price: product.price, compareAt: product.compareAtPrice,
+                      isSaved: wishlist.contains(product), onToggleSave: { wishlist.toggle(product) },
+                      onOpen: { open(product) }) {
+            DlPhoto(name: product.imageName, label: Fmt.displayName(product.name))
         }
-    }
-}
-
-/// "₹3,499  ₹4,000" in label size: price in bone-2, the struck compare price in ash.
-private struct TilePrice: View {
-    let amount: Int
-    let compareAt: Int?
-    var body: some View {
-        let was = compareAt.flatMap { $0 > amount ? $0 : nil }
-        Group {
-            if let was {
-                Text("\(Fmt.rupees(amount))  \(Text(Fmt.rupees(was)).strikethrough().foregroundStyle(Dl.ash))")
-            } else {
-                Text(Fmt.rupees(amount))
-            }
-        }
-        .rvStyle(DlType.label).foregroundStyle(Dl.bone2).lineLimit(1)
-        .accessibilityLabel(Fmt.rupees(amount) + (was.map { ", was \(Fmt.rupees($0))" } ?? ""))
-    }
-}
-
-/// Empty filter: an ash glyph, one sentence, and "Show all". No card.
-private struct EmptyRack: View {
-    let onShowAll: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image(systemName: "tshirt").font(.system(size: 24)).foregroundStyle(Dl.ash).frame(width: 28, height: 28)
-                .accessibilityHidden(true)
-            Text("Nothing in this category yet").rvStyle(DlType.title).foregroundStyle(Dl.bone)
-                .padding(.top, 14).accessibilityAddTraits(.isHeader)
-            Text("New pieces land with every drop.").rvStyle(DlType.body).foregroundStyle(Dl.bone2).padding(.top, 6)
-            DlButton("Show all", ghost: true, action: onShowAll).padding(.top, Dl.s5)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -10,13 +10,13 @@ struct MatchPersistenceTests {
         let service = HistorySocialStub()
         var date = Date(timeIntervalSince1970: 1000)
         let account = UUID()
-        let first = MatchStore(userID: account, service: service, now: { date }, defaults: defaults())
+        let first = MatchStore(userID: account, service: service, now: { date }, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await first.load()
         let sample = try #require(first.topCandidate)
         await first.like(sample)
         let unlock = try #require(first.chatUnlockDate(for: sample))
         date.addTimeInterval(3600)
-        let reopened = MatchStore(userID: account, service: service, now: { date }, defaults: defaults())
+        let reopened = MatchStore(userID: account, service: service, now: { date }, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await reopened.load()
         #expect(reopened.matches == [sample])
         #expect(reopened.chatUnlockDate(for: sample) == unlock)
@@ -26,7 +26,7 @@ struct MatchPersistenceTests {
         date = unlock
         #expect(reopened.canChat(with: sample))
         #expect(await reopened.send("Hello again", to: sample))
-        let third = MatchStore(userID: account, service: service, now: { date }, defaults: defaults())
+        let third = MatchStore(userID: account, service: service, now: { date }, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await third.load()
         #expect(third.thread(for: sample).map(\.text) == ["Hello again"])
         #expect(third.chatUnlockDate(for: sample) == unlock)
@@ -34,7 +34,7 @@ struct MatchPersistenceTests {
 
     @Test func failedSaveDoesNotCreateMatchOrRemoveCandidate() async throws {
         let service = HistorySocialStub()
-        let store = MatchStore(userID: UUID(), service: service, defaults: defaults())
+        let store = MatchStore(userID: UUID(), service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await store.load()
         let sample = try #require(store.topCandidate)
         service.failWrites = true
@@ -48,7 +48,7 @@ struct MatchPersistenceTests {
     @Test func failedRestoreCannotStartAnotherSampleTimer() async {
         let service = HistorySocialStub()
         service.failHistory = true
-        let store = MatchStore(userID: UUID(), service: service, defaults: defaults())
+        let store = MatchStore(userID: UUID(), service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await store.load()
         store.loadIfNeeded()
         #expect(store.candidates.isEmpty)
@@ -59,20 +59,20 @@ struct MatchPersistenceTests {
     @Test func unmatchAndPassRemainSavedOnFreshLogin() async throws {
         let service = HistorySocialStub()
         let account = UUID()
-        let store = MatchStore(userID: account, service: service, defaults: defaults())
+        let store = MatchStore(userID: account, service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await store.load()
         let liked = try #require(store.topCandidate)
         await store.like(liked)
         let passed = try #require(store.topCandidate)
         await store.pass(passed)
         #expect(await store.unmatch(liked))
-        let reopened = MatchStore(userID: account, service: service, defaults: defaults())
+        let reopened = MatchStore(userID: account, service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await reopened.load()
         #expect(reopened.matches.isEmpty)
         #expect(!reopened.candidates.contains(liked))
         #expect(!reopened.candidates.contains(passed))
         // A different signed-in account has a different server-owned history.
-        let other = MatchStore(userID: UUID(), service: HistorySocialStub(), defaults: defaults())
+        let other = MatchStore(userID: UUID(), service: HistorySocialStub(), defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await other.load()
         #expect(other.matches.isEmpty)
         #expect(other.candidates.contains(liked))
@@ -81,8 +81,8 @@ struct MatchPersistenceTests {
     @Test func staleDeviceCannotOverwriteAnotherDevicesConnection() async throws {
         let service = HistorySocialStub()
         let account = UUID()
-        let first = MatchStore(userID: account, service: service, defaults: defaults())
-        let second = MatchStore(userID: account, service: service, defaults: defaults())
+        let first = MatchStore(userID: account, service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
+        let second = MatchStore(userID: account, service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await first.load()
         await second.load()
         let sample = try #require(first.topCandidate)
@@ -102,12 +102,12 @@ struct MatchPersistenceTests {
         let account = UUID()
         let cache = defaults()
         let date = Date(timeIntervalSince1970: 1000)
-        let sample = MatchStore.sampleRavers[0]
+        let sample = MatchStore.debugSampleRavers[0]
         let match = PartnerMatch(id: "demo-\(sample.id)", matchedAt: date,
             chatUnlocksAt: date.addingTimeInterval(10800), raver: sample)
         let history = SampleSocialHistory(matches: [match], messages: [:], dismissedIDs: [sample.id])
         cache.set(try JSONEncoder().encode(history), forKey: "raverse.demo-social.\(account.uuidString.lowercased())")
-        let store = MatchStore(userID: account, service: service, defaults: cache)
+        let store = MatchStore(userID: account, service: service, defaults: cache, samples: MatchStore.debugSampleRavers)
         await store.load()
         #expect(service.saved?.history.matches == [match])
         #expect(store.chatUnlockDate(for: sample) == match.chatUnlocksAt)
@@ -122,7 +122,7 @@ struct MatchPersistenceTests {
             chatUnlocksAt: .distantPast, raver: real)
         service.realMatches = [pair]
         service.failDiscovery = true
-        let store = MatchStore(userID: UUID(), service: service, defaults: defaults())
+        let store = MatchStore(userID: UUID(), service: service, defaults: defaults(), samples: MatchStore.debugSampleRavers)
         await store.load()
         #expect(store.match(for: real) == pair)
         #expect(store.canChat(with: real))

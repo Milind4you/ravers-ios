@@ -88,7 +88,7 @@ struct PartyEditorView: View {
                     case .review: review
                     }
                     if step != .review {
-                        RvButton("NEXT", variant: .secondary, height: 48) {
+                        RvButton("Next", variant: .secondary, height: 48) {
                             let all = EditorStep.allCases
                             step = all[(all.firstIndex(of: step) ?? 0) + 1]
                         }
@@ -106,7 +106,7 @@ struct PartyEditorView: View {
             Task { await upload(item) }
         }
         .orgConfirmDialog(confirmCancel, title: "Cancel \(draft.name.isEmpty ? "this party" : draft.name)?", message: cancelConfirm,
-                          confirmTitle: "CANCEL PARTY", dismissTitle: "Keep party", loading: store.busy,
+                          confirmTitle: "Cancel party", dismissTitle: "Keep party", loading: store.busy,
                           onConfirm: {
                               Task {
                                   if await change("cancelled") { notice = "Party cancelled. Pass holders get Rave Tokens back." }
@@ -116,7 +116,7 @@ struct PartyEditorView: View {
                           onDismiss: { confirmCancel = false })
         .orgConfirmDialog(confirmDelete, title: "Delete \(draft.name.isEmpty ? "this party" : draft.name)?",
                           message: "Removes the party page from the app for everyone. Takings stay in the records. This can't be undone.",
-                          confirmTitle: "DELETE PARTY", dismissTitle: "Keep party", loading: store.busy,
+                          confirmTitle: "Delete party", dismissTitle: "Keep party", loading: store.busy,
                           onConfirm: {
                               Task {
                                   let problem = await store.delete(draft.id)
@@ -176,7 +176,7 @@ struct PartyEditorView: View {
                 }
             }
         }
-        OrgField(label: "Name", text: $draft.name, placeholder: "VOID FREQUENCY", capitalization: .words,
+        OrgField(label: "Name", text: $draft.name, placeholder: "Void frequency", capitalization: .words,
                  enabled: enabled && !uploading, error: fieldError("Name:"))
             .onChange(of: draft.name) { _, v in if idFollowsName && idEditable { draft.id = PartyDraft.slug(v) } }
         OrgField(label: "Party ID", text: $draft.id, placeholder: "void-frequency", enabled: idEditable,
@@ -192,7 +192,7 @@ struct PartyEditorView: View {
         OrgDateField(label: "Ends", date: $draft.endsAt, enabled: enabled, hint: fieldError("Ends") ?? "India time")
         OrgField(label: "Genres", text: $draft.genres, placeholder: "Techno, Hard Groove", capitalization: .words,
                  enabled: enabled, hint: "Separate with commas")
-        OrgField(label: "About heading", text: $draft.aboutTitle, placeholder: "THE ROOM", capitalization: .characters, enabled: enabled)
+        OrgField(label: "About heading", text: $draft.aboutTitle, placeholder: "The room", capitalization: .characters, enabled: enabled)
         OrgField(label: "About", text: $draft.about, placeholder: "What the night is about", capitalization: .sentences,
                  multiline: true, enabled: enabled)
     }
@@ -201,7 +201,7 @@ struct PartyEditorView: View {
         HStack(spacing: RvSpace.s) {
             if uploading { RvLoader(color: Rv.text, barWidth: 3, height: 16) } else {
                 Image(systemName: "photo").font(.system(size: 16, weight: .semibold))
-                Text(draft.posterPath.isEmpty ? "CHOOSE POSTER" : "CHANGE").rvStyle(RvType.button).lineLimit(1)
+                Text(draft.posterPath.isEmpty ? "Choose poster" : "Change").rvStyle(RvType.button).lineLimit(1)
             }
         }
         .foregroundStyle(Rv.text)
@@ -224,7 +224,7 @@ struct PartyEditorView: View {
                     HStack(alignment: .top, spacing: RvSpace.m) {
                         OrgField(label: "Time", text: $draft.lineup[i].time, placeholder: "23:00", keyboard: .numbersAndPunctuation, enabled: enabled)
                             .frame(maxWidth: 110)
-                        OrgField(label: "Artist", text: $draft.lineup[i].artist, placeholder: "ARKA", capitalization: .words, enabled: enabled)
+                        OrgField(label: "Artist", text: $draft.lineup[i].artist, placeholder: "Arka", capitalization: .words, enabled: enabled)
                     }
                     HStack(spacing: RvSpace.s) {
                         OrgSelectChip("Headline", selected: slot.isHeadline) { if enabled { draft.lineup[i].isHeadline.toggle() } }
@@ -245,7 +245,7 @@ struct PartyEditorView: View {
             }
         }
         if enabled {
-            RvButton("ADD SLOT", variant: .ghost, symbol: "plus", height: 48) { draft.lineup.append(.init()) }
+            RvButton("Add slot", variant: .ghost, symbol: "plus", height: 48) { draft.lineup.append(.init()) }
         }
     }
 
@@ -302,7 +302,7 @@ struct PartyEditorView: View {
         }
         Text("A pass with sales can't be removed or repriced.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
         if enabled && draft.passes.count < 20 {
-            RvButton("ADD PASS", variant: .ghost, symbol: "plus", height: 48) {
+            RvButton("Add pass", variant: .ghost, symbol: "plus", height: 48) {
                 var n = draft.passes.count + 1
                 while draft.passes.contains(where: { $0.passID == "p\(n)" }) { n += 1 }
                 draft.passes.append(.init(passID: "p\(n)"))
@@ -347,18 +347,18 @@ struct PartyEditorView: View {
         if !readOnly {
             VStack(spacing: RvSpace.m) {
                 if status == "published" {
-                    RvButton("SAVE CHANGES", loading: store.busy) { save(publish: false) }
-                    RvButton("UNPUBLISH", variant: .secondary, enabled: !store.busy, height: 48) {
+                    RvButton("Save changes", loading: store.busy) { save(publish: false) }
+                    RvButton("Unpublish", variant: .secondary, enabled: !store.busy, height: 48) {
                         Task { if await change("draft") { notice = "Unpublished. It's a draft again." } }
                     }
                 } else {
-                    RvButton("PUBLISH", loading: store.busy) { save(publish: true) }
-                    RvButton(isNew ? "SAVE AS DRAFT" : "SAVE DRAFT", variant: .secondary, enabled: !store.busy, height: 48) {
+                    RvButton("Publish", loading: store.busy) { save(publish: true) }
+                    RvButton(isNew ? "Save as draft" : "Save draft", variant: .secondary, enabled: !store.busy, height: 48) {
                         save(publish: false)
                     }
                 }
                 if canCancel {
-                    RvButton("CANCEL PARTY", variant: .destructive, enabled: !store.busy, height: 48) { confirmCancel = true }
+                    RvButton("Cancel party", variant: .destructive, enabled: !store.busy, height: 48) { confirmCancel = true }
                     Text(cancelConfirm).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -366,7 +366,7 @@ struct PartyEditorView: View {
         }
         if isSuperAdmin && !isNew {
             VStack(spacing: RvSpace.s) {
-                RvButton("DELETE PARTY", variant: .destructive, enabled: !store.busy, symbol: "trash", height: 48) { confirmDelete = true }
+                RvButton("Delete party", variant: .destructive, enabled: !store.busy, symbol: "trash", height: 48) { confirmDelete = true }
                 Text(readOnly ? "This party is cancelled and everyone was refunded. Deleting removes its page for everyone."
                               : "Removes the page for everyone. Parties with paid passes must be cancelled first.")
                     .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)

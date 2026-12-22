@@ -133,7 +133,7 @@ struct CrewCard: View {
                     .rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
             }
             Spacer(minLength: 0)
-            RvButton(crew.members >= crew.maxMembers ? "FULL" : "JOIN", variant: .secondary,
+            RvButton(crew.members >= crew.maxMembers ? "Full" : "Join", variant: .secondary,
                      enabled: crew.members < crew.maxMembers, loading: busy, height: 40, action: onJoin)
                 .frame(width: 92)
         }
@@ -155,7 +155,7 @@ struct CreateCrewSheet: View {
     @State private var error: String?
 
     var body: some View {
-        CommunitySheet(title: "Start a crew", action: "CREATE CREW", busy: busy,
+        CommunitySheet(title: "Start a crew", action: "Create crew", busy: busy,
                        canSubmit: party != nil && !name.trimmingCharacters(in: .whitespaces).isEmpty && name.count <= 60,
                        error: error, onClose: { dismiss() }, onSubmit: submit) {
             PartyPickerField(selection: $party, city: city)
@@ -199,7 +199,7 @@ struct JoinCrewSheet: View {
     @State private var error: String?
 
     var body: some View {
-        CommunitySheet(title: "Join with a code", action: "JOIN CREW", busy: busy,
+        CommunitySheet(title: "Join with a code", action: "Join crew", busy: busy,
                        canSubmit: code.filter { $0.isLetter || $0.isNumber }.count == 6,
                        error: error, onClose: { dismiss() }, onSubmit: submit) {
             CommunityField(title: "6-character code", text: $code, prompt: "A1B2C3", limit: 6)
@@ -290,7 +290,29 @@ final class GroupChatStore {
     }
 }
 
+/// Any group's chat. It works offline like Android's once this phone knows the group; until then (or if the group
+/// can't be loaded that way) it is the online chat.
 struct GroupChatView: View {
+    let groupID: String
+    @Environment(SquadStore.self) private var squads
+    @State private var looked = false
+
+    init(groupID: String) { self.groupID = groupID.lowercased() }
+
+    var body: some View {
+        if squads.squad(groupID) != nil {
+            SquadChatView(groupID: groupID)
+        } else if looked {
+            OnlineGroupChatView(groupID: groupID)
+        } else {
+            RvLoader().frame(maxWidth: .infinity, maxHeight: .infinity).background(Rv.background.ignoresSafeArea())
+                .toolbar(.hidden, for: .navigationBar)
+                .task { await squads.refresh(); looked = true }
+        }
+    }
+}
+
+private struct OnlineGroupChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var store: GroupChatStore
     @State private var live = CommunityLive()
@@ -431,7 +453,7 @@ struct LeaderboardView: View {
                 CommunityHeader("Leaderboard", city: city ?? "All cities", onCity: { showCityPicker = true }, onBack: { dismiss() }) {
                     CircleIconButton("info.circle", label: "How points work") { showInfo = true }
                 }
-                Text("THE LAST 30 DAYS").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
+                Text("The last 30 days").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
                 if rows.items.count >= 3 { podium }
                 CommunityListState(loaded: rows.loaded, isEmpty: rows.items.isEmpty, error: rows.error,
                                    emptySymbol: "trophy", emptyTitle: "No points yet",

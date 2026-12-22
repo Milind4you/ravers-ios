@@ -1,6 +1,6 @@
 //
 //  SquadChatView.swift
-//  An Offline Group's chat: text, photos from the library, stickers and locations. The bar under the title
+//  An Offline Group's chat: text, photos from the library, voice notes, stickers and locations. The bar under the title
 //  shows whether it's going online or phone to phone, and switches by itself.
 //
 
@@ -9,6 +9,22 @@ import MapKit
 import PhotosUI
 import Supabase
 import SwiftUI
+
+/// Words shared with the Android app (GroupItemCopy in GroupItems.kt). Change both together.
+nonisolated enum SquadCopy {
+    static let attach = "Add photo, voice note, sticker or location"
+    static let hide = "Hide attachments"
+    static let photoUnreadable = "Couldn't open that photo."
+    static let photoTooBig = "That photo couldn't be prepared."
+    static let mic = "Allow the microphone for RAVERS in Settings to send voice notes."
+    static let micBusy = "Couldn't record. Another app may be using the microphone."
+    static let voiceShort = "That voice note was too short."
+    static let voiceBroken = "Couldn't play that voice note."
+    static let photoWaiting = "Photo loads with signal"
+    static let voiceWaiting = "Voice note loads with signal"
+    static let shareTitle = "Share your location?"
+    static let shareBody = "Everyone in this group will see where you are now. It's a one-time pin. Your phone doesn't keep sharing it."
+}
 
 struct SquadChatView: View {
     let groupID: String
@@ -28,6 +44,11 @@ struct SquadChatView: View {
     @State private var confirmLocation = false
     @State private var problem: String?
     @State private var locator = SquadLocator()
+    @State private var showOffline = false
+    @State private var control = OfflineChatControl.shared
+    @State private var recorder = SquadRecorder()
+    @State private var player = SquadPlayer()
+    @Environment(\.scenePhase) private var phase
 
     private var squad: Squad? { store.squad(groupID) }
 
@@ -39,8 +60,28 @@ struct SquadChatView: View {
                 }
                 CircleIconButton("person.2", label: "Members and invite code") { showMembers = true }
             }
-            SquadLinkBar(link: store.link(for: groupID))
+            if let squad, !squad.isFriends {
+                HStack(spacing: RvSpace.s) {
+                    Image(systemName: squad.kind == "ride" ? "car.fill" : squad.kind == "ticket" ? "ticket.fill" : "person.3.fill")
+                        .font(.system(size: 12)).foregroundStyle(Rv.red)
+                    Text("\(squad.partyName ?? "Group") · \(squad.members.count) \(squad.members.count == 1 ? "member" : "members")")
+                        .rvStyle(RvType.monoS).foregroundStyle(Rv.redText).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
                 .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
+                if squad.kind == "ticket" {
+                    RvBanner(message: "Check the ticket before you pay. Never pay a stranger in advance.", symbol: "shield.lefthalf.filled")
+                        .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
+                }
+            }
+            let link = store.link(for: groupID)
+            SquadLinkBar(link: link, action: link == .notAllowed ? "Allow" : link == .bluetoothOff ? "Turn on" : nil,
+                         onAction: OfflineChatView.openSettings) { showOffline = true }
+                .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
+            if let notice = control.notice {
+                RvBanner(message: notice, symbol: "info.circle", actionTitle: "OK") { control.notice = nil }
+                    .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
+            }
             if let problem {
                 RvBanner(message: problem, symbol: "exclamationmark.circle", actionTitle: "OK") { self.problem = nil }
                     .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
@@ -61,16 +102,19 @@ struct SquadChatView: View {
             live.start("squad", tables: [.init(name: "community_group_messages", filter: .eq("group_id", value: groupID))],
                        poll: .seconds(30)) { await store.refresh(group: groupID) }
         }
-        .onDisappear { live.stop() }
+        .onAppear { store.chatOpened(groupID) }
+        .onDisappear { live.stop(); store.chatClosed(groupID); recorder.cancel(); player.stop() }
+        .onChange(of: phase) { if phase == .background { recorder.hold(); player.stop() } }
+        .sheet(isPresented: $showOffline) { NavigationStack { OfflineChatView() } }
         .photosPicker(isPresented: $showPicker, selection: $picked, matching: .images, photoLibrary: .shared())
         .onChange(of: picked) { _, item in
             guard let item else { return }
             picked = nil
             Task {
                 guard let data = try? await item.loadTransferable(type: Data.self) else {
-                    problem = "Couldn't open that photo."; return
+                    problem = SquadCopy.photoUnreadable; return
                 }
-                if !store.send(.photo(data, caption: ""), to: groupID) { problem = "That photo couldn't be prepared." }
+                if !store.send(.photo(data, caption: ""), to: groupID) { problem = SquadCopy.photoTooBig }
             }
         }
         .sheet(isPresented: $showStickers) {
@@ -82,10 +126,10 @@ struct SquadChatView: View {
         .sheet(isPresented: $showMembers) { if let squad { SquadMembersSheet(squad: squad) { dismiss() } } }
         .sheet(item: $viewing) { m in SquadPhotoViewer(message: m) }
         .fullScreenCover(isPresented: $showMap) { SquadMapView(groupID: groupID, focus: focusOn) }
-        .confirmationDialog("Share your location?", isPresented: $confirmLocation, titleVisibility: .visible) {
-            Button("Share my current location") { shareLocation() }
+        .confirmationDialog(SquadCopy.shareTitle, isPresented: $confirmLocation, titleVisibility: .visible) {
+            Button("Share") { shareLocation() }
         } message: {
-            Text("Everyone in \(squad?.name ?? "this group") will see where you are now. It's a one-time pin, not live tracking.")
+            Text(SquadCopy.shareBody)
         }
     }
 
@@ -102,7 +146,8 @@ struct SquadChatView: View {
                     }
                     ForEach(items) { m in
                         SquadBubble(message: m, isMine: store.isMine(m), showSender: !store.isMine(m),
-                                    onPhoto: { viewing = m }, onLocation: { focusOn = m; showMap = true })
+                                    onPhoto: { viewing = m }, onLocation: { focusOn = m; showMap = true },
+                                    player: player, onPlay: { play(m) })
                             .id(m.id)
                     }
                     Color.clear.frame(height: 1).id("bottom")
@@ -121,27 +166,31 @@ struct SquadChatView: View {
 
     private var composer: some View {
         let canSend = SquadText.clean(draft, max: 2000) != nil && draft.count <= 2000
-        return VStack(spacing: RvSpace.s) {
+        return VStack(alignment: .leading, spacing: RvSpace.s) {
+            if draft.count > 2000 {
+                Text("\(draft.count) of 2,000 · Messages can contain up to 2,000 characters.").rvStyle(RvType.bodyS).foregroundStyle(Rv.redText)
+            }
             if showAttach {
                 HStack(spacing: RvSpace.s) {
                     attach("Photo", "photo.on.rectangle") { showPicker = true }
+                    attach("Voice", "mic.fill") { player.stop(); Task { problem = await recorder.start() } }
                     attach("Sticker", "face.smiling") { showStickers = true }
                     attach(locating ? "Finding you…" : "Location", "location.fill") { confirmLocation = true }
                         .disabled(locating)
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            HStack(alignment: .bottom, spacing: RvSpace.s) {
+            if recorder.isOpen { recorderBar } else { HStack(alignment: .bottom, spacing: RvSpace.s) {
                 Button { withAnimation(.snappy) { showAttach.toggle() } } label: {
                     Image(systemName: "plus").font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Rv.text)
                         .rotationEffect(.degrees(showAttach ? 45 : 0))
                         .frame(width: RvSpace.touch, height: RvSpace.touch)
-                        .glassEffect(RvGlass.standard, in: Circle())
+                        .rvFlatGlass(RvGlass.standard, in: Circle())
                 }
                 .buttonStyle(RvGlassPressStyle())
-                .accessibilityLabel(showAttach ? "Hide attachments" : "Add photo, sticker or location")
-                TextField("", text: $draft, prompt: Text("Message the group…").foregroundStyle(Rv.textDim), axis: .vertical)
+                .accessibilityLabel(showAttach ? SquadCopy.hide : SquadCopy.attach)
+                TextField("", text: $draft, prompt: Text("Write a message…").foregroundStyle(Rv.textDim), axis: .vertical)
                     .lineLimit(1...5)
                     .font(RvType.body.font).foregroundStyle(Rv.text).tint(Rv.red)
                     .padding(RvSpace.m).frame(minHeight: RvSpace.touch)
@@ -154,12 +203,12 @@ struct SquadChatView: View {
                     Image(systemName: "paperplane.fill").font(.system(size: 18))
                         .foregroundStyle(canSend ? Rv.onRed : Rv.textDim)
                         .frame(width: RvSpace.touch, height: RvSpace.touch)
-                        .glassEffect(canSend ? RvGlass.primary : RvGlass.standard, in: Circle())
+                        .rvRedFill(canSend, in: Circle())
                 }
                 .buttonStyle(RvGlassPressStyle())
                 .disabled(!canSend)
                 .accessibilityLabel("Send message")
-            }
+            } }
         }
         .padding(.horizontal, RvSpace.gutter - RvSpace.xs).padding(.vertical, RvSpace.s)
         .background(Rv.glass)
@@ -168,15 +217,49 @@ struct SquadChatView: View {
         .environment(\.colorScheme, .dark)
     }
 
+    /// While a voice note is being recorded: Cancel, the time so far and Send.
+    private var recorderBar: some View {
+        HStack(spacing: RvSpace.s) {
+            TextAction("Cancel") { recorder.cancel() }
+            HStack(spacing: RvSpace.s) {
+                Circle().fill(Rv.red).frame(width: 8, height: 8)
+                Text("\(SquadRecorder.text(recorder.ms)) of \(SquadRecorder.text(SquadRecorder.maxMs))").rvStyle(RvType.body).foregroundStyle(Rv.text)
+            }
+            .frame(maxWidth: .infinity)
+            Button {
+                guard let v = recorder.finish() else { problem = SquadCopy.voiceShort; return }
+                if !store.send(.voice(v.data, ms: v.ms), to: groupID) { problem = "That message couldn't be sent." }
+            } label: {
+                Image(systemName: "paperplane.fill").font(.system(size: 18)).foregroundStyle(Rv.onRed)
+                    .frame(width: RvSpace.touch, height: RvSpace.touch)
+                    .rvRedFill(true, in: Circle())
+            }
+            .buttonStyle(RvGlassPressStyle())
+            .accessibilityLabel("Send voice note")
+        }
+        .frame(minHeight: RvSpace.touch)
+    }
+
+    private func play(_ m: SquadMessage) {
+        if player.playing == m.id { return player.stop() }
+        Task {
+            guard let data = await store.file(for: m) else { problem = SquadCopy.voiceWaiting; return }
+            if !player.play(m.id, data) { problem = SquadCopy.voiceBroken }
+        }
+    }
+
     private func attach(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button {
             withAnimation(.snappy) { showAttach = false }
             action()
         } label: {
-            Label(title, systemImage: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Rv.text)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .glassEffect(RvGlass.standard, in: Capsule())
+            VStack(spacing: RvSpace.xs) {
+                Image(systemName: symbol).font(.system(size: 18))
+                Text(title).rvStyle(RvType.captionStrong).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(Rv.text)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(RoundedRectangle(cornerRadius: RvRadius.control).fill(Rv.surface2))
         }
         .buttonStyle(RvGlassPressStyle())
     }
@@ -201,113 +284,136 @@ struct SquadChatView: View {
 /// "Online" or "Offline mode", with how messages travel right now.
 struct SquadLinkBar: View {
     let link: SquadLink
+    var action: String? = nil
+    var onAction: () -> Void = {}
+    /// Opens the offline chat settings.
+    var onTap: (() -> Void)? = nil
 
     private var color: Color {
         switch link {
         case .online: Rv.success
-        case .offlineNearby: Color(hex: 0xC27A00)
-        case .offlineAlone: Rv.textDim
+        case .offlineNearby, .offlineMesh: Rv.warning
+        default: Rv.textDim
         }
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: RvSpace.s) {
-            ZStack {
-                Circle().fill(color.opacity(0.25)).frame(width: 16, height: 16)
-                Circle().fill(color).frame(width: 8, height: 8)
-            }
-            .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Image(systemName: link.isOnline ? "wifi" : "dot.radiowaves.left.and.right")
-                        .font(.system(size: 12, weight: .bold))
-                    Text(link.title.uppercased()).rvStyle(RvType.monoS)
-                }
-                .foregroundStyle(color)
+        HStack(spacing: RvSpace.s) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(link.title).rvStyle(RvType.captionStrong).foregroundStyle(Rv.text)
                 Text(link.detail).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
+            if let action { TextAction(action, action: onAction) }
         }
         .padding(.horizontal, RvSpace.m).padding(.vertical, RvSpace.s)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(color.opacity(0.08)))
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Rv.surface0))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(color.opacity(0.3)))
+        .background(RoundedRectangle(cornerRadius: RvRadius.control).fill(Rv.surface1))
+        .overlay(RoundedRectangle(cornerRadius: RvRadius.control).strokeBorder(Rv.hairline8, lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture { onTap?() }
+        .accessibilityAction(named: "Offline chat settings") { onTap?() }
         .animation(.smooth, value: link)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(link.title). \(link.detail)")
     }
 }
 
 // MARK: - Bubbles
 
+/// Bone text on grey, like Android's SocialMessageBubble and GroupItemBubble.
 struct SquadBubble: View {
     let message: SquadMessage
     let isMine: Bool
     let showSender: Bool
     let onPhoto: () -> Void
     let onLocation: () -> Void
+    let player: SquadPlayer
+    let onPlay: () -> Void
     @Environment(SquadStore.self) private var store
 
+    private var transfer: SquadTransfer? { store.transfer(message) }
+    private var failed: Bool { message.delivery == .failed }
+    private var canRetry: Bool { failed || (!isMine && transfer?.stalled == true) }
+    /// On its way to the server right now.
+    private var sending: Bool { isMine && message.delivery == .waiting && transfer == nil && store.isOnline }
+
     private var footer: String {
+        if failed { return "Not sent · tap to retry" }
+        if sending { return "Sending…" }
         let time = SocialTime.time(message.sentAt)
+        if let transfer { return "\(time) · \(transfer.label(mine: isMine))" }
         guard isMine else { return message.delivery == .nearby ? "\(time) · via nearby" : time }
         switch message.delivery {
         case .server: return "\(time) · Sent"
         case .nearby: return "\(time) · Sent nearby"
-        case .waiting: return "\(time) · Waiting for signal"
+        case .waiting, .failed: return "\(time) · Waiting for signal"
         }
     }
 
     var body: some View {
         HStack(spacing: 0) {
             if isMine { Spacer(minLength: RvSpace.xxxl) }
-            VStack(alignment: isMine ? .trailing : .leading, spacing: RvSpace.xs) {
-                if showSender {
-                    Text(message.senderName.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.redText).lineLimit(1)
+            Group {
+                if message.kind == .text { textBubble } else {
+                    VStack(alignment: isMine ? .trailing : .leading, spacing: RvSpace.xs) {
+                        sender
+                        content
+                        status
+                    }
                 }
-                content
-                HStack(spacing: 4) {
-                    if isMine && message.delivery == .waiting { Image(systemName: "clock").font(.system(size: 10, weight: .bold)) }
-                    if message.delivery == .nearby { Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 10, weight: .bold)) }
-                    Text(footer).rvStyle(RvType.monoS)
-                }
-                .foregroundStyle(Rv.textDim)
             }
-            .frame(maxWidth: 300, alignment: isMine ? .trailing : .leading)
+            .frame(maxWidth: 340, alignment: isMine ? .trailing : .leading)
             if !isMine { Spacer(minLength: RvSpace.xxxl) }
         }
-        .opacity(isMine && message.delivery == .waiting ? 0.8 : 1)
-        .accessibilityElement(children: .combine)
+        .opacity(sending ? 0.72 : 1)
+        .accessibilityElement(children: message.kind == .voice || canRetry ? .contain : .combine)
         .accessibilityLabel("\(isMine ? "You" : message.senderName): \(message.preview), \(footer)")
+    }
+
+    @ViewBuilder private var sender: some View {
+        if showSender { Text(message.senderName).rvStyle(RvType.captionStrong).foregroundStyle(Rv.textMuted).lineLimit(1) }
+    }
+
+    @ViewBuilder private var status: some View {
+        let line = Text(footer).rvStyle(RvType.monoS).foregroundStyle(failed ? Rv.redText : Rv.textDim)
+        if canRetry { Button { store.retry(message) } label: { line.frame(minHeight: 32) }.buttonStyle(.plain) } else { line }
+    }
+
+    private var textBubble: some View {
+        let r = RvRadius.m, tail = RvRadius.xs
+        let shape = UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: isMine ? r : tail,
+                                           bottomTrailingRadius: isMine ? tail : r, topTrailingRadius: r)
+        return VStack(alignment: isMine ? .trailing : .leading, spacing: RvSpace.xs) {
+            sender.frame(maxWidth: nil, alignment: .leading)
+            Text(message.body).rvStyle(RvType.body).foregroundStyle(Rv.text)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            status
+        }
+        .padding(.horizontal, RvSpace.m).padding(.vertical, RvSpace.s + RvSpace.xxs)
+        .background(shape.fill(isMine ? Rv.surface2 : Rv.surface))
+        .overlay { if failed { shape.stroke(Rv.redText) } }
     }
 
     @ViewBuilder private var content: some View {
         switch message.kind {
-        case .text:
-            let r = RvRadius.m, tail = RvRadius.xs
-            let shape = UnevenRoundedRectangle(topLeadingRadius: r, bottomLeadingRadius: isMine ? r : tail,
-                                               bottomTrailingRadius: isMine ? tail : r, topTrailingRadius: r)
-            Text(message.body).rvStyle(RvType.body).foregroundStyle(isMine ? Rv.onRed : Rv.text)
-                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, RvSpace.m).padding(.vertical, RvSpace.s + RvSpace.xxs)
-                .background(shape.fill(isMine ? Rv.red : Rv.surface2))
+        case .text: EmptyView()
+        case .voice: SquadVoiceBubble(message: message, isMine: isMine, percent: transfer?.percent, player: player, onPlay: onPlay)
         case .sticker:
             let s = SquadSticker.find(message.sticker)
             VStack(spacing: 2) {
                 Text(s?.emoji ?? "✨").font(.system(size: 64))
-                Text(s?.caption ?? "STICKER").font(.system(size: 12, weight: .heavy)).tracking(1)
-                    .foregroundStyle(Rv.onRed)
+                Text(s?.caption ?? "Sticker").rvStyle(RvType.captionStrong).foregroundStyle(Rv.text)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(Rv.redCTA))
-                    .rotationEffect(.degrees(isMine ? 3 : -3))
+                    .background(Capsule().fill(Rv.surface2))
             }
-            .padding(.vertical, RvSpace.xs)
         case .image:
             VStack(alignment: .leading, spacing: RvSpace.xs) {
                 SquadPhotoThumb(message: message).onTapGesture(perform: onPhoto)
+                    .overlay(alignment: .bottom) { if let transfer { SquadTransferBar(percent: transfer.percent) } }
+                    .clipShape(RoundedRectangle(cornerRadius: RvRadius.m, style: .continuous))
                 if !message.body.isEmpty {
-                    Text(message.body).rvStyle(RvType.bodyS).foregroundStyle(Rv.text)
+                    Text(message.body).rvStyle(RvType.body).foregroundStyle(Rv.text)
                 }
             }
         case .location:
@@ -344,6 +450,58 @@ struct SquadBubble: View {
     }
 }
 
+struct SquadTransferBar: View {
+    let percent: Int
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Rv.surface
+                Rv.text.frame(width: g.size.width * CGFloat(percent) / 100)
+            }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
+    }
+}
+
+struct SquadVoiceBubble: View {
+    let message: SquadMessage
+    let isMine: Bool
+    let percent: Int?
+    let player: SquadPlayer
+    let onPlay: () -> Void
+
+    var body: some View {
+        let ms = message.durationMs ?? 0, playing = player.playing == message.id
+        VStack(spacing: 0) {
+            HStack(spacing: RvSpace.m) {
+                Button(action: onPlay) {
+                    Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 18)).foregroundStyle(Rv.background)
+                        .frame(width: RvSpace.touch, height: RvSpace.touch)
+                        .background(Circle().fill(Rv.text))
+                }
+                .buttonStyle(RvPressStyle())
+                .accessibilityLabel(playing ? "Stop voice note" : "Play voice note, \(ms / 1000) seconds")
+                TimelineView(.animation(minimumInterval: 0.1, paused: !playing)) { _ in
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Rv.border)
+                            Capsule().fill(Rv.text).frame(width: g.size.width * (playing ? min(1, player.progress) : 0))
+                        }
+                    }
+                    .frame(height: 4)
+                }
+                Text(SquadRecorder.text(ms)).rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted).padding(.trailing, RvSpace.xs)
+            }
+            .padding(RvSpace.s)
+            if let percent { SquadTransferBar(percent: percent) }
+        }
+        .frame(width: 230)
+        .background(isMine ? Rv.surface2 : Rv.surface)
+        .clipShape(RoundedRectangle(cornerRadius: RvRadius.m, style: .continuous))
+    }
+}
+
 struct SquadPhotoThumb: View {
     let message: SquadMessage
     var maxSide: CGFloat = 230
@@ -360,7 +518,9 @@ struct SquadPhotoThumb: View {
                 VStack(spacing: 6) {
                     if tried {
                         Image(systemName: "photo").font(.system(size: 22)).foregroundStyle(Rv.textDim)
-                        Text("Photo loads with signal").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
+                        if store.transfer(message) == nil {
+                            Text(SquadCopy.photoWaiting).rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
+                        }
                     } else {
                         RvLoader(height: 18)
                     }
@@ -370,7 +530,7 @@ struct SquadPhotoThumb: View {
         .frame(width: maxSide, height: maxSide * 0.75)
         .clipShape(RoundedRectangle(cornerRadius: RvRadius.m, style: .continuous))
         .contentShape(Rectangle())
-        .task(id: "\(message.id)-\(store.isOnline)") {
+        .task(id: "\(message.id)-\(store.isOnline)-\(store.transfer(message) == nil)") {
             if image == nil { image = await store.photo(for: message) }
             tried = true
         }
@@ -430,15 +590,15 @@ struct SquadStickerPicker: View {
                         Button { pick(s.id) } label: {
                             VStack(spacing: 4) {
                                 Text(s.emoji).font(.system(size: 40))
-                                Text(s.caption).font(.system(size: 9, weight: .heavy)).tracking(0.5)
-                                    .foregroundStyle(Rv.redText).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(s.caption).rvStyle(RvType.monoS)
+                                    .foregroundStyle(Rv.textMuted).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.7).padding(.horizontal, RvSpace.xs)
                             }
                             .frame(maxWidth: .infinity, minHeight: 84)
                             .background(RoundedRectangle(cornerRadius: RvRadius.m).fill(Rv.surface0))
                             .overlay(RoundedRectangle(cornerRadius: RvRadius.m).stroke(Rv.hairline))
                         }
                         .buttonStyle(RvPressStyle())
-                        .accessibilityLabel(s.caption.capitalized)
+                        .accessibilityLabel(s.spoken)
                     }
                 }
             }
@@ -466,7 +626,7 @@ struct SquadMembersSheet: View {
                     Section {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("INVITE CODE").font(.caption.weight(.semibold)).foregroundStyle(Rv.textDim)
+                                Text("Invite code").font(.caption.weight(.semibold)).foregroundStyle(Rv.textDim)
                                 Text(code).font(.system(size: 28, weight: .bold, design: .monospaced)).foregroundStyle(Rv.text)
                             }
                             Spacer()
@@ -493,6 +653,13 @@ struct SquadMembersSheet: View {
                                 Label("Nearby", systemImage: "dot.radiowaves.left.and.right").font(.footnote).foregroundStyle(Rv.success)
                             } else if m.role == "owner" {
                                 Text("Started it").font(.footnote).foregroundStyle(Rv.textDim)
+                            }
+                        }
+                        .swipeActions {
+                            if m.id != store.userID {
+                                Button("Report", role: .destructive) {
+                                    Task { try? await CommunityService.report(m.id, reason: "harassment"); await store.refresh() }
+                                }
                             }
                         }
                         .listRowBackground(Rv.surface)

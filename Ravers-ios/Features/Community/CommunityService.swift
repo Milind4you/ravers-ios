@@ -232,6 +232,22 @@ nonisolated struct CommunityResult: Decodable {
     let inviteCode: String?
     let groupId: String?
     let liked: Bool?
+    var hidden: Bool? = nil
+    var moderator: Bool? = nil
+}
+
+/// A post taken off the boards, with why people reported it.
+nonisolated struct HiddenPost: Decodable, Identifiable, Hashable {
+    let id: String
+    let partyName: String?
+    let body: String
+    let author: CommunityPerson
+    let reportCount: Int
+    let reasons: [String]
+
+    var shownReasons: [String] {
+        reasons.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(5).map { $0 }
+    }
 }
 
 nonisolated enum CommunityError: LocalizedError {
@@ -247,6 +263,8 @@ nonisolated enum CommunityError: LocalizedError {
         case "NOT_MEMBER": "Join this group to see it."
         case "OWN_RIDE": "This is your own ride."
         case "OWN_LISTING": "This is your own listing."
+        case "OWN_POST": "You can't report your own post."
+        case "NOT_ADMIN": "Only this party's organizers can do that."
         case "CLOSED": "This ride isn't taking requests any more."
         case "BAD_REQUEST":
             switch result.field {
@@ -354,6 +372,28 @@ enum CommunityService {
     static func deletePost(_ id: String) async throws { try await write("community_delete_post", ["p_id": .string(id)]) }
     static func toggleLike(_ id: String) async throws -> Bool {
         try await write("community_toggle_like", ["p_post": .string(id)]).liked ?? false
+    }
+
+    // Moderation
+    /// Reports one post. True when this report hid it (three different people reported it).
+    static func reportPost(_ id: String, reason: String) async throws -> Bool {
+        try await write("community_report", ["p_post": .string(id), "p_reason": .string(reason)]).hidden ?? false
+    }
+    static func setHidden(_ id: String, _ hidden: Bool) async throws {
+        try await write("community_hide", ["p_post": .string(id), "p_hidden": .bool(hidden)])
+    }
+    static func isModerator(party: String?) async throws -> Bool {
+        try await write("community_moderator", ["p_party": s(party)]).moderator ?? false
+    }
+    /// Hidden posts across every party this person moderates.
+    static func hiddenPosts() async throws -> [HiddenPost] {
+        struct Answer: Decodable { let ok: Bool; let code: String?; let items: [HiddenPost]? }
+        let answer: Answer = try await call("community_hidden", ["p_party": .null])
+        guard answer.ok, let items = answer.items else {
+            throw CommunityError.server(CommunityError.message(CommunityResult(ok: false, code: answer.code, field: nil, id: nil,
+                                                                               inviteCode: nil, groupId: nil, liked: nil)))
+        }
+        return items
     }
 
     // Groups

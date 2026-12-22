@@ -54,7 +54,7 @@ struct ArtistProfileView: View {
                 .frame(height: 470).frame(maxWidth: .infinity)
             LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .rvBackground, location: 1)],
                            startPoint: .top, endPoint: .bottom)
-            Text(dj.name.uppercased())
+            Text(dj.name)
                 .font(.brand(size: 44, weight: .black))
                 .foregroundStyle(Color.rvText)
                 .lineLimit(2).minimumScaleFactor(0.6)
@@ -134,7 +134,7 @@ struct ArtistProfileView: View {
 
     private var about: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ABOUT").font(.brand(size: 13, weight: .bold)).tracking(1.5).foregroundStyle(Color.rvTextDim)
+            Text("About").font(.brand(size: 13, weight: .bold)).tracking(1.5).foregroundStyle(Color.rvTextDim)
             Text(info.bio).font(.brand(size: 16)).foregroundStyle(Color.rvTextMuted).lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -167,10 +167,10 @@ struct ArtistProfileView: View {
                 VStack(spacing: 0) {
                     Text(Self.day.string(from: event.date))
                         .font(.brand(size: 30, weight: .black)).foregroundStyle(Color.rvRed)
-                    Text(Self.month.string(from: event.date).uppercased())
+                    Text(Self.month.string(from: event.date))
                         .font(.brand(size: 13, weight: .semibold)).foregroundStyle(Color.rvTextMuted)
                     if headline {
-                        Text("HEADLINE").font(.brand(size: 9, weight: .bold, design: .monospaced))
+                        Text("Headline").font(.brand(size: 9, weight: .bold, design: .monospaced))
                             .foregroundStyle(Color.rvRedText)
                             .padding(.horizontal, 5).padding(.vertical, 2)
                             .background(Color.rvRed.opacity(0.15), in: Capsule())

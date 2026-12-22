@@ -21,13 +21,17 @@ final class MatchStore {
     private let defaults: UserDefaults?
     private let cacheKey: String?
     private let usesCloudHistory: Bool
+    /// Sample ravers for tests. The app has none: Partner shows only real people.
+    private let samples: [RaverProfile]
     private var sampleHistoryLoaded: Bool
     private var sampleRevision = 0
     /// Phone-to-phone Partner over Wi-Fi / Bluetooth (no internet). Set by the app after sign-in.
     @ObservationIgnored private(set) weak var nearby: NearbyPartnerService?
 
     init(userID: UUID? = nil, service: (any SocialServicing)? = nil,
-         now: @escaping () -> Date = { Date() }, defaults: UserDefaults? = nil) {
+         now: @escaping () -> Date = { Date() }, defaults: UserDefaults? = nil,
+         samples: [RaverProfile]? = nil) {
+        self.samples = samples ?? MatchStore.sampleRavers
         self.service = service ?? SocialService(userID: userID)
         self.now = now
         usesCloudHistory = userID != nil
@@ -421,7 +425,7 @@ final class MatchStore {
     func loadIfNeeded() { if candidates.isEmpty { showSamples() } }
     private func showSamples() {
         guard sampleHistoryLoaded else { return }
-        candidates = Self.sampleRavers.filter { !dismissedDemoIDs.contains($0.id) && !isMatched($0) }
+        candidates = samples.filter { !dismissedDemoIDs.contains($0.id) && !isMatched($0) }
     }
     func resetSamplePasses() {
         Task {
@@ -442,7 +446,7 @@ final class MatchStore {
             messages: messages.filter { UUID(uuidString: $0.key) == nil }, dismissedIDs: dismissedDemoIDs)
     }
     private func applySampleHistory(_ history: SampleSocialHistory) {
-        let allowed = Set(Self.sampleRavers.map(\.id))
+        let allowed = Set(samples.map(\.id))
         let samples = history.matches.filter { allowed.contains($0.raver.id) }
         records = records.filter { !$0.raver.isDemo } + samples
         messages = messages.filter { UUID(uuidString: $0.key) != nil }

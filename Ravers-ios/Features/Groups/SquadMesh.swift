@@ -69,7 +69,8 @@ nonisolated struct SquadWire: Codable {
 
     /// A stored message, ready to pass on (needs the author's proof).
     init?(_ m: SquadMessage, photo: Data?) {
-        guard let pk = m.pk, let sig = m.sig else { return nil }
+        // Older versions don't know voice notes; those go over the mesh shared with Android.
+        guard m.kind != .voice, let pk = m.pk, let sig = m.sig else { return nil }
         if m.kind == .image && photo == nil { return nil }
         self.init(kind: .msg, uid: m.senderID, pk: pk, sig: sig, group: m.groupID)
         id = m.id; type = m.kind.rawValue; body = m.body; sticker = m.sticker; lat = m.lat; lng = m.lng
@@ -78,7 +79,7 @@ nonisolated struct SquadWire: Codable {
 
     /// The message this wire carries (not yet checked).
     var message: SquadMessage? {
-        guard kind == .msg, let group, let id, let uid, let type, let kind = SquadMessageKind(rawValue: type), let at else { return nil }
+        guard kind == .msg, let group, let id, let uid, let type, let kind = SquadMessageKind(rawValue: type), kind != .voice, let at else { return nil }
         return SquadMessage(id: id.lowercased(), groupID: group.lowercased(), senderID: uid.lowercased(),
                             senderName: name ?? "Raver", kind: kind, body: body ?? "", mediaPath: nil,
                             sticker: sticker, lat: lat, lng: lng, sentAt: at, delivery: .nearby, pk: pk, sig: sig)

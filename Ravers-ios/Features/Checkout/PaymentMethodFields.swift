@@ -58,7 +58,7 @@ struct CheckoutPaymentChoice: View {
                     HStack {
                         if !valid { Text("Update this preference before checkout.").rvStyle(RvType.bodyS).foregroundStyle(Rv.red) }
                         Spacer()
-                        TextAction("EDIT", enabled: enabled) { editingMethod = method }
+                        TextAction("Edit", enabled: enabled) { editingMethod = method }
                             .accessibilityLabel("Edit \(method.kind.title) preference")
                     }
                 }
@@ -76,7 +76,7 @@ struct CheckoutPaymentChoice: View {
                     .rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
             }
             if let error = store.errorMessage {
-                RvBanner(message: error, actionTitle: "RETRY") { Task { await store.load() } }
+                RvBanner(message: error, actionTitle: "Retry") { Task { await store.load() } }
             }
         }
         .task { await store.load() }
@@ -104,7 +104,7 @@ struct PaymentPreferenceEditor: View {
                 HStack {
                     VStack(alignment: .leading, spacing: RvSpace.xxs) {
                         Eyebrow("Payment preference", color: Rv.red)
-                        Text(method == nil ? "ADD PREFERENCE" : "EDIT PREFERENCE").rvStyle(RvType.displayS)
+                        Text(method == nil ? "Add preference" : "Edit preference").rvStyle(RvType.displayS)
                             .foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
                     }
                     Spacer()
@@ -112,7 +112,7 @@ struct PaymentPreferenceEditor: View {
                 }
                 PaymentMethodFields(draft: $draft, editing: method != nil)
                 if let errorMessage { RvBanner(message: errorMessage) }
-                RvButton("SAVE PREFERENCE", enabled: !store.isBusy && (try? draft.value()) != nil, loading: isSaving) {
+                RvButton("Save preference", enabled: !store.isBusy && (try? draft.value()) != nil, loading: isSaving) {
                     Task {
                         isSaving = true
                         errorMessage = nil

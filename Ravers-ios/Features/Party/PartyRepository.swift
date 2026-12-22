@@ -87,6 +87,8 @@ enum PartyRepository {
     struct Feed {
         var events: [Event]
         var cancelledIDs: Set<String>
+        /// Published and cancelled parties: what a held pass shows.
+        var all: [Event] = []
     }
 
     private static var cacheURL: URL? {
@@ -104,6 +106,7 @@ enum PartyRepository {
         let remaining = remainingData.flatMap { try? JSONDecoder().decode([String: [String: Int]].self, from: $0) } ?? [:]
         let feed = try decode(data, remaining: remaining)
         if let url = cacheURL { try? data.write(to: url, options: .atomic) }
+        LiveParties.shared.feed = feed
         return feed
     }
 
@@ -126,10 +129,35 @@ enum PartyRepository {
         let base = (Bundle.main.infoDictionary?["SUPABASE_URL"] as? String ?? "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let poster: (String) -> String? = { base.isEmpty ? nil : "\(base)/storage/v1/object/public/party-posters/\($0)" }
-        let events = rows.filter { $0.status == "published" }
+        let cancelled = Set(rows.filter { $0.status == "cancelled" }.map(\.id))
+        let all = rows.filter { $0.status == "published" || $0.status == "cancelled" }
             .compactMap { $0.toEvent(remaining: remaining[$0.id] ?? [:], posterURL: poster) }
             .sorted { $0.date < $1.date }
-        let cancelled = Set(rows.filter { $0.status == "cancelled" }.map(\.id))
-        return Feed(events: events, cancelledIDs: cancelled)
+        return Feed(events: all.filter { !cancelled.contains($0.id) }, cancelledIDs: cancelled, all: all)
+    }
+}
+
+/// The newest party list the app has (server, else disk cache). A booked pass stores a copy of its party from
+/// the day it was booked; passes read this instead, so a moved or cancelled party shows as it is now.
+@MainActor
+@Observable
+final class LiveParties {
+    static let shared = LiveParties(feed: PartyRepository.cached())
+
+    /// Nil until a list has loaded once.
+    var feed: PartyRepository.Feed?
+
+    init(feed: PartyRepository.Feed? = nil) { self.feed = feed }
+
+    /// The party's current copy, else the one saved on the pass.
+    func current(_ saved: Event) -> Event { feed?.all.first { $0.id == saved.id } ?? saved }
+
+    func isCancelled(_ id: String) -> Bool { feed?.cancelledIDs.contains(id) ?? false }
+
+    /// "Cancelled", "No longer listed", or nil while the party is on (Android partyChip).
+    func chip(for id: String) -> String? {
+        guard let feed else { return nil }
+        if feed.cancelledIDs.contains(id) { return "Cancelled" }
+        return feed.events.contains { $0.id == id } ? nil : "No longer listed"
     }
 }

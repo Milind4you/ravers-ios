@@ -49,9 +49,9 @@ struct CityPickerView: View {
                     } else {
                         detectRow
                         allCitiesRow
-                        sectionHeader("POPULAR CITIES")
+                        sectionHeader("Popular cities")
                         popularGrid
-                        sectionHeader("OTHER CITIES")
+                        sectionHeader("Other cities")
                         ForEach(otherCities, id: \.self) { cityRow($0) }
                     }
                 }
@@ -79,7 +79,7 @@ struct CityPickerView: View {
                         .font(.brand(size: 17, weight: .semibold))
                         .foregroundStyle(Color.rvText)
                         .frame(width: 44, height: 44)
-                        .glassEffect(.regular.interactive(), in: Circle())
+                        .rvFlatGlass(.regular.interactive(), in: Circle())
                 }
                 .accessibilityLabel("Close")
                 Spacer()

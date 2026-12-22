@@ -21,7 +21,7 @@ struct EventChatView: View {
                 RvTopBar(event.name, onBack: { dismiss() })
                 HStack(spacing: RvSpace.s) {
                     Image(systemName: "ticket.fill").font(.system(size: 13)).foregroundStyle(Rv.red)
-                    Text(store.room.map { "EVENT GROUP · \($0.memberCount) TICKET HOLDERS" } ?? "EVENT GROUP · TICKET HOLDERS ONLY")
+                    Text(store.room.map { "Event group · \($0.memberCount) ticket holders" } ?? "Event group · ticket holders only")
                         .rvStyle(RvType.monoS).foregroundStyle(store.room != nil ? Rv.redText : Rv.textDim)
                     Spacer(minLength: 0)
                 }

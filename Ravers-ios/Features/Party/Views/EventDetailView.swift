@@ -9,7 +9,7 @@
 
 import SwiftUI
 
-private let heroHeight: CGFloat = 460
+private let heroHeight: CGFloat = 250
 private let contentMaxWidth: CGFloat = 560
 /// Room left under the content for the frosted CTA bar.
 private let barClearance: CGFloat = 104
@@ -61,8 +61,26 @@ struct EventDetailView: View {
         return event.passes.filter { ($0.remaining ?? 1) > 0 }.sorted { $0.price < $1.price }
     }
     private var heldZoneID: String? { ticket.map { plan.zoneFor($0.tier).id } }
-    private var collapseRange: CGFloat { heroHeight - 120 }
+    private var collapseRange: CGFloat { heroHeight - 100 }
     private var collapse: CGFloat { min(max(scroll / collapseRange, 0), 1) }
+
+    private enum PageTab: String, CaseIterable { case night = "Night", venue = "Venue", passes = "Passes", community = "Community"
+        var symbol: String {
+            switch self { case .night: "clock"; case .venue: "mappin.and.ellipse"; case .passes: "ticket"; case .community: "person.2" }
+        }
+    }
+    @State private var tab: PageTab = .night
+    @State private var pickedTierID: String?
+    @State private var showRides = false
+    @Namespace private var tabLine
+
+    private var tabs: [PageTab] { isHosted ? [.night, .venue] : PageTab.allCases }
+    /// Every tier for the pass picker, sold-out ones included (shown disabled), cheapest first.
+    private var sheetTiers: [Pass] { event.passes.isEmpty ? availableTiers : event.passes.sorted { $0.price < $1.price } }
+    /// The tier the picker books: the one picked, else the cheapest open one.
+    private var pickedTier: Pass? { availableTiers.first { $0.id == pickedTierID } ?? availableTiers.first }
+    /// On Passes the tab itself offers Buy, so the bottom picker steps aside.
+    private var sheetHidden: Bool { canBuy && tab == .passes && ticket?.isActive != true }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -70,50 +88,12 @@ struct EventDetailView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
                     hero
-                    VStack(alignment: .leading, spacing: RvSpace.xxl) {
-                        facts
-                        if social.isAvailable { EventInterestRow(store: social, event: event) }
-                        if let ticket {
-                            VStack(alignment: .leading, spacing: RvSpace.s) {
-                                HeldPassCard(ticket: ticket, onShowQr: { showQr = true }, onOpenVault: openPasses)
-                                if bookings.count > 1 {
-                                    let people = bookings.filter(\.isActive).reduce(0) { $0 + $1.quantity }
-                                    Text("You have \(bookings.count) bookings for this party" + (people > 0 ? " · \(people) \(people == 1 ? "entry" : "entries") paid." : "."))
-                                        .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                                    TextAction("SEE ALL IN VAULT", action: openPasses)
-                                }
-                                if canBuy {
-                                    RvButton("BUY MORE PASSES", variant: .secondary, enabled: !vault.isBusy, symbol: "plus", height: 48) {
-                                        bookingTierID = nil
-                                        showBooking = true
-                                    }
-                                }
-                            }
-                        }
-                        if let kicks {
-                            if kicks.canPay {
-                                TokensCard(onPay: { showPayKicks = true }, onLoad: { showLoadKicks = true })
-                            } else {
-                                LoadTokensPromptCard { showLoadKicks = true }
-                            }
-                        }
-                        if !event.lineup.isEmpty { lineup }
-                        if let about = event.about { aboutSection(about) }
-                        VenueSection(plan: plan, passes: event.passes, heldZoneID: heldZoneID,
-                                     selectedZoneID: selectedZoneID ?? heldZoneID,
-                                     onSelect: { id in
-                                         UISelectionFeedbackGenerator().selectionChanged()
-                                         selectedZoneID = id
-                                     },
-                                     onBook: !salesClosed ? { pass in
-                                         bookingTierID = pass.id
-                                         showBooking = true
-                                     } : nil)
-                        if !event.passes.isEmpty { tiers }
-                        eventGroup
-                        if social.isAvailable {
-                            EventCommunitySection(store: social, event: event) { communityRoute = $0 }
-                        }
+                    VStack(alignment: .leading, spacing: 0) {
+                        titleBlock.padding(.top, -18)
+                        if !isHosted { featureTags.padding(.top, RvSpace.m) }
+                        pageTabs.padding(.top, RvSpace.m).padding(.horizontal, -RvSpace.gutter)
+                        statusBlock
+                        tabContent
                         Color.clear.frame(height: barClearance)
                     }
                     .frame(maxWidth: contentMaxWidth)
@@ -126,16 +106,13 @@ struct EventDetailView: View {
 
             topBar
         }
-        .overlay(alignment: .bottom) { ctaBar }
+        .overlay(alignment: .bottom) { if !sheetHidden { ctaBar } }
         .toolbar(.hidden, for: .navigationBar)
         .task(id: event.id) { plan = await VenuePlanLoader.load(event.id) }
         .task { await social.start() }
         .onDisappear { social.stop() }
         .navigationDestination(item: $communityRoute) { CommunityDestination(route: $0) }
-        // Loads the wallet and open events once when nothing is in memory (a no-op with the wallet off).
-        .task { if wallet.isEnabled && (wallet.snapshot == nil || wallet.openEvents.isEmpty) && !wallet.isLoading { await wallet.refresh() } }
-        .fullScreenCover(isPresented: $showPayKicks) { PayFlowView() }
-        .fullScreenCover(isPresented: $showLoadKicks) { LoadTokensView() }
+        .navigationDestination(isPresented: $showRides) { RidesView(kind: .carpool, partyID: event.id) }
         .fullScreenCover(isPresented: $showBooking, onDismiss: {
             if bookingWasSaved {
                 bookingWasSaved = false
@@ -157,96 +134,44 @@ struct EventDetailView: View {
         if let showVaultPasses { showVaultPasses() } else { showPasses = true }
     }
 
+    private func buy(_ pass: Pass) {
+        pickedTierID = pass.id
+        bookingTierID = pass.id
+        showBooking = true
+    }
+
     // MARK: - Top bar
 
     private var topBar: some View {
-        RvTopBar(overImage: true, onBack: { dismiss() }) {
-            ShareLink(item: "\(event.name) · \(event.venue), \(event.city) · \(Fmt.dateBadge(event.date)) — on RAVERS.IN") {
+        RvTopBar(collapse >= 1 ? Fmt.displayName(event.name) : nil, overImage: true, onBack: { dismiss() }) {
+            ShareLink(item: "\(Fmt.displayName(event.name)) · \(event.venue), \(event.city) · \(Fmt.partyDate(event.date)) on RAVERS.IN") {
                 Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(Rv.text)
+                    .font(.system(size: 17, weight: .semibold)).foregroundStyle(Rv.text)
                     .frame(width: 40, height: 40)
-                    .glassEffect(RvGlass.standard, in: Circle())
+                    .background(Circle().fill(Rv.background.opacity(0.6)))
                     .frame(width: RvSpace.touch, height: RvSpace.touch)
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("Share \(event.name)")
             CircleIconButton(isSaved ? "bookmark.fill" : "bookmark",
                              label: isSaved ? "Remove \(event.name) from saved" : "Save \(event.name)",
-                             tint: isSaved ? Rv.red : Rv.text, background: .black.opacity(0.45)) {
+                             tint: Rv.text, background: Rv.background.opacity(0.6)) {
                 UISelectionFeedbackGenerator().selectionChanged()
                 PartyBookmarks.shared.toggle(event.id)
             }
         }
         .background(alignment: .top) {
-            Rv.background.opacity(0.94 * collapse)
-                .overlay(alignment: .bottom) { if collapse >= 1 { Rectangle().fill(Rv.hairline).frame(height: 1) } }
+            Rv.background.opacity(collapse)
+                .overlay(alignment: .bottom) { if collapse >= 1 { Rectangle().fill(Rv.hairline8).frame(height: 1) } }
                 .ignoresSafeArea(edges: .top)
         }
     }
 
-    // MARK: - CTA bar
-
-    /// Replaces SOLD OUT on a hosted rave (Android HostedNotice): it was never ticketed.
-    private struct HostedRaveNotice: View {
-        var body: some View {
-            HStack(spacing: RvSpace.m) {
-                Rectangle().fill(Rv.red).frame(width: 3, height: 34)
-                VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                    Eyebrow("Hosted by you", color: Rv.red)
-                    Text("This is a free listing, so passes can't be booked here. Ticketed parties are published from Organizer.")
-                        .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 56)
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    private var ctaBar: some View {
-        EventFrostedBar {
-            Group {
-                if isHosted {
-                    HostedRaveNotice()
-                } else if let ticket, ticket.isActive, payLive {
-                    HStack(spacing: RvSpace.s) {
-                        RvButton("VIEW PASS", variant: .secondary, symbol: "qrcode") { showQr = true }
-                        RvButton("PAY") { showPayKicks = true }
-                    }
-                } else if let ticket, ticket.isActive {
-                    RvButton("VIEW PASS", variant: .secondary, symbol: "qrcode") { showQr = true }
-                } else if ticket != nil, canBuy, let first = availableTiers.first {
-                    RvButton("GET PASS · FROM \(Fmt.rupees(first.price))", enabled: !vault.isBusy, symbol: "ticket.fill") {
-                        bookingTierID = nil
-                        showBooking = true
-                    }
-                } else if ticket != nil {
-                    RvButton("VIEW IN VAULT", variant: .secondary, symbol: "ticket") { openPasses() }
-                } else if salesClosed {
-                    RvButton("SALES CLOSED", variant: .secondary, enabled: false) {}
-                } else if let first = availableTiers.first {
-                    RvButton("GET PASS · FROM \(Fmt.rupees(first.price))", enabled: !vault.isBusy, symbol: "ticket.fill") {
-                        bookingTierID = nil
-                        showBooking = true
-                    }
-                } else if event.passes.isEmpty {
-                    // No passes on the page yet: not the same as sold out.
-                    RvButton("TICKETS COMING SOON", variant: .secondary, enabled: false) {}
-                } else {
-                    RvButton("SOLD OUT", variant: .secondary, enabled: false) {}
-                }
-            }
-            .frame(maxWidth: contentMaxWidth)
-            .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.m)
-        }
-    }
-
-    // MARK: - Hero
+    // MARK: - Hero and title
 
     private var hero: some View {
         let parallax = !reduced
-        return ZStack(alignment: .bottom) {
+        return ZStack {
             Color.clear
                 .overlay {
                     PartyPoster(imageName: event.imageName)
@@ -256,163 +181,393 @@ struct EventDetailView: View {
                 .clipped()
                 .accessibilityHidden(true)
             LinearGradient(stops: [
-                .init(color: .black.opacity(0.55), location: 0), .init(color: .clear, location: 0.25),
-                .init(color: .clear, location: 0.5), .init(color: Rv.background.opacity(0.85), location: 0.82),
-                .init(color: Rv.background, location: 1),
+                .init(color: .black.opacity(0.5), location: 0), .init(color: .clear, location: 0.3),
+                .init(color: .clear, location: 0.55), .init(color: Rv.background, location: 1),
             ], startPoint: .top, endPoint: .bottom)
             Rv.background.opacity(0.7 * collapse)
-            VStack(alignment: .leading, spacing: RvSpace.m) {
-                EventWhenBadge(date: event.date)
-                if !event.genres.isEmpty {
-                    HStack(spacing: RvSpace.xs + RvSpace.xxs) { ForEach(event.genres.prefix(3), id: \.self) { RvChip($0) } }
-                }
-                Text(event.name.uppercased()).rvStyle(RvType.displayXL).foregroundStyle(Rv.text)
-                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .frame(maxWidth: contentMaxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.l)
         }
         .frame(maxWidth: .infinity)
         .frame(height: heroHeight)
         .clipped()
     }
 
-    // MARK: - Facts
+    /// "Sat 28 Nov · 9 PM to 4 AM · Warehouse 7, Peenya"
+    private var metaLine: String {
+        let day = { let f = DateFormatter(); f.dateFormat = "EEE d MMM"; return f.string(from: event.date) }()
+        let when: String
+        if let start = event.startTimeText, let end = event.endTimeText { when = "\(day) · \(start) to \(end)" }
+        else if let start = event.startTimeText { when = "\(day) · \(start)" }
+        else { when = Fmt.partyDate(event.date) }
+        return event.placeLine.isEmpty ? when : "\(when) · \(event.placeLine)"
+    }
 
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: RvSpace.l) {
-            HStack {
-                EventDateReadout(date: event.date)
-                Spacer()
-                if let start = event.startTimeText, let end = event.endTimeText {
-                    HStack(spacing: RvSpace.xs + RvSpace.xxs) {
-                        Image(systemName: "clock").font(.system(size: 13)).foregroundStyle(Rv.textMuted)
-                        Text("\(start) — \(end)").rvStyle(RvType.mono).foregroundStyle(Rv.text)
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: RvSpace.s) {
+            Text(Fmt.displayName(event.name)).rvStyle(RvType.displayXL).foregroundStyle(Rv.text)
+                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(metaLine).rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+            if !event.genres.isEmpty {
+                Text(event.genres.prefix(3).joined(separator: " · ")).rvStyle(RvType.label).foregroundStyle(Rv.textDim)
+            }
+            if isHosted { Text("Hosted by you").rvStyle(RvType.labelStrong).foregroundStyle(Rv.text) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Community and Rides, said once here as links.
+    private var featureTags: some View {
+        HStack(spacing: RvSpace.s) {
+            RvOutlinedPill(text: "Community", symbol: "bubble.left.and.bubble.right", accessibility: "Community") {
+                withAnimation(.easeOut(duration: 0.2)) { tab = .community }
+            }
+            RvOutlinedPill(text: "Rides", symbol: "location", accessibility: "Rides to this party") { showRides = true }
+        }
+    }
+
+    // MARK: - Tabs
+
+    /// Icon over label, 56 tall. The open one is bone with a bone bar that slides between tabs; never red.
+    private var pageTabs: some View {
+        HStack(spacing: 0) {
+            ForEach(tabs, id: \.self) { t in
+                let on = t == tab
+                Button {
+                    if !on { UISelectionFeedbackGenerator().selectionChanged() }
+                    withAnimation(.easeOut(duration: 0.2)) { tab = t }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: t.symbol).font(.system(size: 18)).frame(height: 22)
+                        Text(t.rawValue).rvStyle(on ? RvType.labelStrong : RvType.label).lineLimit(1)
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("From \(start) to \(end)")
+                    .foregroundStyle(on ? Rv.text : Rv.textMuted)
+                    .frame(maxWidth: .infinity).frame(height: 56)
+                    .overlay(alignment: .bottom) {
+                        if on {
+                            Capsule().fill(Rv.bone).frame(height: 2).padding(.horizontal, 18)
+                                .matchedGeometryEffect(id: "line", in: tabLine)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RvPressStyle(scale: 0.97))
+                .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+            }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Rv.hairline8).frame(height: 1) }
+    }
+
+    // MARK: - Your pass (every tab)
+
+    @ViewBuilder
+    private var statusBlock: some View {
+        if let ticket {
+            VStack(alignment: .leading, spacing: RvSpace.m) {
+                HeldPassCard(ticket: ticket, date: event.date, onShowQr: { showQr = true }, onOpenVault: openPasses)
+                if bookings.count > 1 {
+                    let people = bookings.filter(\.isActive).reduce(0) { $0 + $1.quantity }
+                    Text("You have \(bookings.count) bookings for this party" + (people > 0 ? " · \(people) \(people == 1 ? "entry" : "entries") paid." : "."))
+                        .rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+                    TextAction("See all in Vault", action: openPasses)
+                }
+                if canBuy {
+                    RvButton("Buy more passes", variant: .outline, enabled: !vault.isBusy, symbol: "plus") {
+                        bookingTierID = nil
+                        showBooking = true
+                    }
                 }
             }
-            RvDivider()
-            HStack(alignment: .top, spacing: RvSpace.m) {
-                Image(systemName: "mappin.and.ellipse").font(.system(size: 16)).foregroundStyle(Rv.red)
-                    .frame(width: 18).padding(.top, RvSpace.xxs)
+            .padding(.top, RvSpace.l)
+        }
+    }
+
+    // MARK: - Tab content
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch tab {
+        case .night: nightTab
+        case .venue: venueTab
+        case .passes: passesTab
+        case .community: communityTab
+        }
+    }
+
+    @ViewBuilder
+    private var nightTab: some View {
+        if !event.lineup.isEmpty {
+            SectionHeader("Lineup").padding(.top, RvSpace.xl).padding(.bottom, RvSpace.m)
+            lineup
+        }
+        if let about = event.about {
+            SectionHeader(event.aboutTitle).padding(.top, RvSpace.xl).padding(.bottom, RvSpace.m)
+            Text(about).rvStyle(RvType.body).foregroundStyle(Rv.textMuted).fixedSize(horizontal: false, vertical: true)
+        }
+        if event.lineup.isEmpty && event.about == nil {
+            Text("No lineup listed yet.").rvStyle(RvType.label).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.xl)
+        }
+    }
+
+    private var venueTab: some View {
+        let onBook: ((Pass) -> Void)? = canBuy ? { pass in buy(pass) } : nil
+        return VStack(alignment: .leading, spacing: RvSpace.xl) {
+            venueFacts
+            VenueSection(plan: plan, passes: event.passes, heldZoneID: heldZoneID,
+                         selectedZoneID: selectedZoneID ?? heldZoneID,
+                         onSelect: { id in
+                             UISelectionFeedbackGenerator().selectionChanged()
+                             selectedZoneID = id
+                         },
+                         onBook: onBook)
+        }
+        .padding(.top, RvSpace.xl)
+    }
+
+    @ViewBuilder
+    private var passesTab: some View {
+        let listed: [Pass] = event.passes.isEmpty ? availableTiers : event.passes.sorted { $0.price < $1.price }
+        if listed.isEmpty {
+            Text("No passes listed for this party.").rvStyle(RvType.label).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.xl)
+        } else {
+            passChooser(listed).padding(.top, RvSpace.xl)
+        }
+    }
+
+    private var communityTab: some View {
+        VStack(alignment: .leading, spacing: RvSpace.xl) {
+            eventGroup
+            if social.isAvailable {
+                EventInterestRow(store: social, event: event)
+                EventCommunitySection(store: social, event: event) { communityRoute = $0 }
+            }
+        }
+        .padding(.top, RvSpace.xl)
+    }
+
+    /// Time column, then the artist in Display M (support acts muted), split by 12% hairlines.
+    private var lineup: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Rv.hairline12).frame(height: 1)
+            ForEach(Array(event.lineup.enumerated()), id: \.offset) { _, slot in
+                HStack(alignment: .center, spacing: 0) {
+                    Text(slot.time).rvStyle(RvType.mono).foregroundStyle(Rv.textMuted).frame(width: 68, alignment: .leading)
+                    VStack(alignment: .leading, spacing: RvSpace.xxs) {
+                        Text(slot.artist).rvStyle(RvType.displayM).foregroundStyle(slot.isHeadline ? Rv.text : Rv.textMuted).lineLimit(2)
+                        if slot.isHeadline { Text("Headline set").rvStyle(RvType.label).foregroundStyle(Rv.textMuted) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, RvSpace.m)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(slot.time), \(slot.artist)" + (slot.isHeadline ? ", headline set" : ""))
+                Rectangle().fill(Rv.hairline12).frame(height: 1)
+            }
+            if let end = event.endTimeText {
+                Text("\(end) · lights up").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, RvSpace.xs)
+            }
+        }
+    }
+
+    private var venueFacts: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Rv.hairline12).frame(height: 1)
+            factRow("calendar", { let f = DateFormatter(); f.dateFormat = "EEEE d MMMM"; return f.string(from: event.date) }(),
+                    Fmt.relativeDay(event.date), subColor: Rv.lime)
+            if let start = event.startTimeText {
+                factRow("clock", event.endTimeText.map { "\(start) to \($0)" } ?? start, "Doors")
+            }
+            HStack(alignment: .center, spacing: RvSpace.l) {
+                Image(systemName: "mappin.and.ellipse").font(.system(size: 18)).foregroundStyle(Rv.textMuted).frame(width: 20)
                 VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                    Text(event.venue).rvStyle(RvType.titleS).foregroundStyle(Rv.text)
-                    if !event.city.isEmpty { Text(event.city.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim) }
+                    Text(event.venue).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text)
+                    if !event.city.isEmpty { Text(event.city).rvStyle(RvType.label).foregroundStyle(Rv.textMuted) }
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: RvSpace.s)
                 DirectionsButton(event: event)
             }
+            .padding(.vertical, RvSpace.m)
+            Rectangle().fill(Rv.hairline12).frame(height: 1)
         }
     }
 
-    // MARK: - Lineup
-
-    private var lineup: some View {
-        VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader("Lineup")
-            RvCard(padding: 0) {
-                ForEach(Array(event.lineup.enumerated()), id: \.offset) { i, slot in
-                    if i > 0 { RvDivider() }
-                    let headline = slot.isHeadline
-                    HStack(spacing: 0) {
-                        Rectangle().fill(headline ? Rv.red : Rv.borderStrong).frame(width: 3, height: headline ? 32 : 12)
-                        Spacer().frame(width: RvSpace.m)
-                        Text(slot.time).rvStyle(RvType.mono).foregroundStyle(headline ? Rv.red : Rv.textDim)
-                            .frame(width: 56, alignment: .leading)
-                        VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                            if headline { Eyebrow("Headliner", color: Rv.red) }
-                            Text(headline ? slot.artist.uppercased() : slot.artist)
-                                .rvStyle(headline ? RvType.displayS : RvType.titleS).foregroundStyle(Rv.text)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 56)
-                    .padding(.horizontal, RvSpace.l).padding(.vertical, RvSpace.m)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(slot.time), \(slot.artist)" + (headline ? ", headliner" : ""))
+    private func factRow(_ symbol: String, _ title: String, _ sub: String?, subColor: Color = Rv.textMuted) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: RvSpace.l) {
+                Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Rv.textMuted).frame(width: 20)
+                VStack(alignment: .leading, spacing: RvSpace.xxs) {
+                    Text(title).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text)
+                    if let sub { Text(sub).rvStyle(RvType.label).foregroundStyle(subColor) }
                 }
+                Spacer(minLength: 0)
             }
+            .padding(.vertical, RvSpace.m)
+            .accessibilityElement(children: .combine)
+            Rectangle().fill(Rv.hairline12).frame(height: 1)
         }
     }
 
-    private func aboutSection(_ text: String) -> some View {
+    /// Passes tab: pick a tier (bone ring when picked, never red), then the one red Buy button.
+    private func passChooser(_ listed: [Pass]) -> some View {
         VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader(event.aboutTitle)
-            Text(text).rvStyle(RvType.body).foregroundStyle(Rv.textMuted).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    // MARK: - Tickets
-
-    private var tiers: some View {
-        VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader("Tickets")
-            RvCard(padding: 0) {
-                ForEach(Array(event.passes.sorted { $0.price < $1.price }.enumerated()), id: \.element.id) { i, pass in
-                    if i > 0 { RvDivider() }
-                    let soldOut = pass.remaining == 0
-                    HStack(spacing: 0) {
-                        Rectangle().fill(plan.zoneFor(pass).color).frame(width: 3, height: 32)
-                        Spacer().frame(width: RvSpace.m)
+            ForEach(listed) { pass in
+                let open = availableTiers.contains { $0.id == pass.id }
+                let on = open && pickedTier?.id == pass.id
+                let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
+                Button { UISelectionFeedbackGenerator().selectionChanged(); pickedTierID = pass.id } label: {
+                    HStack(spacing: RvSpace.m) {
+                        Circle().fill(plan.zoneFor(pass).color).frame(width: 10, height: 10)
                         VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                            Text(pass.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text)
-                            if let detail = pass.detail { Text(detail).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted) }
+                            Text(pass.name).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text)
+                            if let detail = pass.detail { Text(detail).rvStyle(RvType.label).foregroundStyle(Rv.textMuted) }
                         }
                         Spacer(minLength: RvSpace.s)
                         VStack(alignment: .trailing, spacing: RvSpace.xxs) {
-                            PriceText(amount: pass.price)
-                            if let remaining = pass.remaining {
-                                if soldOut {
-                                    Text("SOLD OUT").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
-                                } else {
-                                    Text("\(remaining) LEFT").rvStyle(RvType.monoS)
-                                        .foregroundStyle(remaining <= 20 ? Rv.warning : Rv.textDim)
-                                }
-                            }
+                            Text(Fmt.rupees(PassGst.withGst(pass.price))).rvStyle(RvType.labelStrong).foregroundStyle(Rv.text)
+                            if !open { Text("Sold out").rvStyle(RvType.caption).foregroundStyle(Rv.textDim) }
+                            else if let r = pass.remaining { Text("\(r) left").rvStyle(RvType.caption).foregroundStyle(Rv.textMuted) }
                         }
                     }
                     .padding(RvSpace.l)
-                    .opacity(soldOut ? 0.45 : 1)
-                    .accessibilityElement(children: .combine)
+                    .background(shape.fill(on ? Rv.surface1 : Rv.background))
+                    .overlay(shape.strokeBorder(on ? Rv.bone : Rv.hairline12, lineWidth: on ? 1.5 : 1))
+                    .contentShape(shape)
                 }
+                .buttonStyle(RvPressStyle(scale: 0.985))
+                .disabled(!open)
+                .opacity(open ? 1 : 0.45)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Text(PassGst.note).rvStyle(RvType.caption).foregroundStyle(Rv.textMuted)
+            if canBuy, let picked = pickedTier {
+                RvButton("Get \(picked.name) · \(Fmt.rupees(PassGst.withGst(picked.price)))", enabled: !vault.isBusy) { buy(picked) }
             }
         }
     }
 
-    // MARK: - Event group
+    // MARK: - Bottom bar
+
+    /// Replaces Sold out on a hosted rave: it was never ticketed.
+    private struct HostedRaveNotice: View {
+        var body: some View {
+            VStack(alignment: .leading, spacing: RvSpace.xxs) {
+                Text("Hosted by you").rvStyle(RvType.labelStrong).foregroundStyle(Rv.text)
+                Text("This is a free listing, so passes can't be booked here. Ticketed parties are published from Organizer.")
+                    .rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Sticky sheet: the pass picker, or what you can do with the pass you hold.
+    private var ctaBar: some View {
+        VStack(spacing: 0) {
+            Group {
+                if isHosted {
+                    HostedRaveNotice()
+                } else if let ticket, ticket.isActive {
+                    RvButton("View pass", variant: .secondary, symbol: "qrcode") { showQr = true }
+                } else if ticket != nil, canBuy {
+                    passPicker
+                } else if ticket != nil {
+                    RvButton("View in Vault", variant: .secondary, symbol: "ticket") { openPasses() }
+                } else if salesClosed {
+                    RvButton("Sales closed", variant: .secondary, enabled: false) {}
+                } else if !availableTiers.isEmpty {
+                    passPicker
+                } else if event.passes.isEmpty {
+                    RvButton("Tickets coming soon", variant: .secondary, enabled: false) {}
+                } else {
+                    RvButton("Sold out", variant: .secondary, enabled: false) {}
+                }
+            }
+            .frame(maxWidth: contentMaxWidth)
+            .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.l).padding(.bottom, RvSpace.s)
+        }
+        .frame(maxWidth: .infinity)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: RvRadius.card, topTrailingRadius: RvRadius.card, style: .continuous)
+                .fill(Rv.surface1).ignoresSafeArea(edges: .bottom)
+        )
+        .overlay {
+            UnevenRoundedRectangle(topLeadingRadius: RvRadius.card, topTrailingRadius: RvRadius.card, style: .continuous)
+                .stroke(Rv.hairline10, lineWidth: 1).ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    /// Group pass header, tier tiles (when more than one), then "Get <tier> · ₹price".
+    private var passPicker: some View {
+        let single = sheetTiers.count == 1 ? sheetTiers.first : nil
+        let note = [single?.remaining.map { "\($0) left" }, sheetTiers.contains { $0.price > 0 } ? PassGst.note : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: RvSpace.m) {
+            HStack(spacing: RvSpace.s) {
+                Image(systemName: "person.3.fill").font(.system(size: 14)).foregroundStyle(Rv.text)
+                Text("Group pass").rvStyle(RvType.labelStrong).foregroundStyle(Rv.text)
+                Text(note.isEmpty ? "Your crew walks in on one pass" : note).rvStyle(RvType.caption).foregroundStyle(Rv.textMuted).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            if single == nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: RvSpace.s) {
+                        ForEach(sheetTiers) { tier in
+                            let open = availableTiers.contains { $0.id == tier.id }
+                            let on = open && pickedTier?.id == tier.id
+                            Button { UISelectionFeedbackGenerator().selectionChanged(); pickedTierID = tier.id } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(tier.name).rvStyle(RvType.labelStrong).lineLimit(1)
+                                    Text(Fmt.rupees(PassGst.withGst(tier.price))).rvStyle(RvType.label)
+                                    if !open { Text("Sold out").rvStyle(RvType.caption) }
+                                    else if let r = tier.remaining { Text("\(r) left").rvStyle(RvType.caption) }
+                                }
+                                .foregroundStyle(on ? Rv.ink : Rv.text)
+                                .padding(.horizontal, RvSpace.m).padding(.vertical, RvSpace.s)
+                                .frame(minWidth: 96, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: RvRadius.control).fill(on ? Rv.bone : Color.clear))
+                                .overlay(RoundedRectangle(cornerRadius: RvRadius.control).strokeBorder(on ? Color.clear : Rv.hairline14))
+                            }
+                            .buttonStyle(RvPressStyle(scale: 0.97))
+                            .disabled(!open).opacity(open ? 1 : 0.45)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }
+                }
+            }
+            RvButton(pickedTier.map { "Get \($0.name) · \(Fmt.rupees(PassGst.withGst($0.price)))" } ?? "Get a pass",
+                     enabled: pickedTier != nil && !vault.isBusy) {
+                if let picked = pickedTier { buy(picked) }
+            }
+        }
+    }
+
+    // MARK: - Community tab
 
     private var eventGroup: some View {
         let enabled = ticket?.grantsEventChat == true
         let message: String = {
             if enabled { return "Talk to the other pass holders heading to this one." }
-            if ticket?.paymentStatus == "pending" { return "Your access opens once payment is confirmed." }
-            if ticket != nil { return "The group is open to confirmed pass holders only." }
-            return "Book a pass to join this event's group. Access opens once payment is confirmed."
+            if ticket != nil { return "The chat is open to confirmed pass holders only." }
+            return "Book a pass to join this party's chat. Access opens once payment is confirmed."
         }()
-        return VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader("Event group")
-            RvCard {
-                HStack(alignment: .top, spacing: RvSpace.m) {
-                    Image(systemName: enabled ? "bubble.left.and.bubble.right.fill" : "lock")
-                        .font(.system(size: 16)).foregroundStyle(enabled ? Rv.red : Rv.textMuted)
-                        .frame(width: 18).padding(.top, RvSpace.xxs)
-                    VStack(alignment: .leading, spacing: RvSpace.xs) {
-                        Text("Pass holders only").rvStyle(RvType.titleS).foregroundStyle(Rv.text)
-                        Text(message).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                Spacer().frame(height: RvSpace.l)
-                RvButton("OPEN EVENT GROUP", variant: .secondary, enabled: enabled, symbol: "person.3.fill", height: 48) {
-                    showChat = true
+        return RvCard {
+            HStack(alignment: .top, spacing: RvSpace.m) {
+                Image(systemName: enabled ? "bubble.left.and.bubble.right.fill" : "lock")
+                    .font(.system(size: 18)).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.xxs)
+                VStack(alignment: .leading, spacing: RvSpace.xs) {
+                    Text("Pass holders chat").rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text)
+                    Text("Pass holders only").rvStyle(RvType.label).foregroundStyle(Rv.textDim)
+                    Text(message).rvStyle(RvType.label).foregroundStyle(Rv.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .accessibilityElement(children: .combine)
+            Spacer().frame(height: RvSpace.l)
+            RvButton("Open chat", variant: .outline, enabled: enabled, symbol: "person.3.fill") { showChat = true }
+            Spacer().frame(height: RvSpace.s)
+            RvButton("Find a ride", variant: .ghost, symbol: "location") { showRides = true }
+                .accessibilityLabel("Find a ride to this party")
         }
     }
 }
@@ -421,43 +576,48 @@ struct EventDetailView: View {
 
 private func entries(_ n: Int) -> String { n == 1 ? "1 entry" : "\(n) entries" }
 
+/// Your pass on this party: outlined card with the tier, entries and code, a tilted bone stamp, and Show QR.
 private struct HeldPassCard: View {
     let ticket: Ticket
+    let date: Date
     let onShowQr: () -> Void
     let onOpenVault: () -> Void
 
     var body: some View {
-        let pending = ticket.paymentStatus == "pending"
-        VStack(alignment: .leading, spacing: RvSpace.s) {
-            EventTicketStub(splitFraction: 0.62, accent: pending ? Rv.warning : Rv.red) {
-                Eyebrow("Your pass", color: pending ? Rv.warning : Rv.red)
-                Spacer().frame(height: RvSpace.s)
-                Text(ticket.tier.name.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text).lineLimit(1)
-                Spacer().frame(height: RvSpace.xs)
-                Text("\(entries(ticket.quantity)) · \(ticket.statusLabel)".uppercased()).rvStyle(RvType.monoS)
-                    .foregroundStyle(Rv.textMuted)
-            } bottom: {
-                HStack {
-                    VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                        Eyebrow(ticket.code != nil ? "Code" : "Booking", color: Rv.textDim)
-                        Text(ticket.code ?? String(ticket.id.prefix(8)).uppercased()).rvStyle(RvType.mono)
-                            .foregroundStyle(Rv.text).lineLimit(1)
-                    }
-                    .accessibilityElement(children: .combine)
-                    Spacer(minLength: RvSpace.s)
-                    if ticket.isActive {
-                        RvButton("SHOW QR", variant: .secondary, symbol: "qrcode", height: 48, action: onShowQr)
-                            .frame(width: 136)
-                    } else {
-                        TextAction("VIEW IN VAULT", action: onOpenVault)
-                    }
+        RvCard {
+            HStack(alignment: .center, spacing: RvSpace.m) {
+                VStack(alignment: .leading, spacing: RvSpace.xs) {
+                    Eyebrow("Your pass")
+                    Text(ticket.tier.name).rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(2)
+                    Text("\(entries(ticket.quantity)), \(ticket.statusLabel.lowercased())").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+                    Text(ticket.code.map { "Code \($0)" } ?? "Booking \(String(ticket.id.prefix(8)).uppercased())")
+                        .rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                stamp
             }
-            .opacity(pending ? 0.5 : 1)
-            if pending {
-                Text("PAYMENT PENDING — not valid for entry yet").rvStyle(RvType.monoS).foregroundStyle(Rv.warning)
+            Spacer().frame(height: RvSpace.l)
+            if ticket.isActive {
+                RvButton("Show QR", variant: .secondary, symbol: "qrcode", action: onShowQr)
+                    .accessibilityLabel("Show QR for your \(ticket.tier.name) pass")
+            } else {
+                TextAction("View in Vault", action: onOpenVault)
             }
         }
+    }
+
+    private var stamp: some View {
+        let day = { let f = DateFormatter(); f.dateFormat = "d MMM"; return f.string(from: date) }()
+        return VStack(spacing: 0) {
+            Text(entries(ticket.quantity)).rvStyle(RvType.captionStrong).foregroundStyle(Rv.text).lineLimit(1)
+            Text(day).rvStyle(RvType.title).foregroundStyle(Rv.text).lineLimit(1)
+        }
+        .frame(width: 96, height: 96)
+        .overlay(Circle().strokeBorder(Rv.bone, lineWidth: 2))
+        .overlay(Circle().strokeBorder(Rv.bone.opacity(0.5), lineWidth: 1).padding(6))
+        .rotationEffect(.degrees(-10))
+        .accessibilityHidden(true)
     }
 }
 
@@ -470,22 +630,21 @@ private struct PassQrSheet: View {
         let content = ticket.code ?? ticket.id
         ScrollView {
             VStack(spacing: RvSpace.m) {
-                Eyebrow("Your pass", color: Rv.red)
-                Text(event.name.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text).multilineTextAlignment(.center)
-                Text(ticket.admitsLabel).rvStyle(RvType.displayS).foregroundStyle(Rv.red).multilineTextAlignment(.center)
-                Text(ticket.tier.name.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted)
-                EventQrImage(content: content, label: "Entry QR code for \(event.name)").padding(.vertical, RvSpace.s)
-                Text(content).rvStyle(RvType.mono).foregroundStyle(Rv.text).textSelection(.enabled)
+                Text(Fmt.displayName(event.name)).rvStyle(RvType.title).foregroundStyle(Rv.text).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                Text(ticket.tier.name).rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+                RvDoorTicket(title: Fmt.displayName(event.name), meta: "Admits \(ticket.quantity) · \(ticket.tier.name)",
+                             qrContent: content, cells: [], qrLabel: "Entry QR code for \(event.name)")
+                    .frame(maxWidth: 360).padding(.vertical, RvSpace.xs)
                 Text("Show this at the door. One scan lets \(ticket.quantity == 1 ? "you" : "all \(ticket.quantity) of you") in.")
-                    .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
-                RvButton("DONE", variant: .ghost, height: 48, action: onDone).padding(.top, RvSpace.s)
+                    .rvStyle(RvType.label).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
+                RvButton("Done", variant: .ghost, action: onDone).padding(.top, RvSpace.xs)
             }
             .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl).padding(.bottom, RvSpace.l)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Rv.surface)
-        .presentationCornerRadius(RvRadius.l)
+        .presentationBackground(Rv.surface1)
     }
 }
 

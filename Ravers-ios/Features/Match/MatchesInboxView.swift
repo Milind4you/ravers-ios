@@ -60,7 +60,7 @@ private struct InboxRow: View {
             VStack(alignment: .leading, spacing: RvSpace.xxs) {
                 HStack(spacing: RvSpace.s) {
                     Text(raver.name).rvStyle(RvType.titleM).foregroundStyle(Rv.text).lineLimit(1)
-                    if raver.isDemo { Text("SAMPLE").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim) }
+                    if raver.isDemo { Text("Sample").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim) }
                 }
                 Text(last.map { ($0.isMine ? "You: " : "") + $0.text } ?? "New match. Say hi when chat opens.")
                     .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(1)

@@ -6,7 +6,7 @@ import Testing
 struct SocialTests {
     @Test func sampleDeckIsAvailableAndPassNeverContactsServer() async {
         let service = SocialStub()
-        let store = MatchStore(service: service)
+        let store = MatchStore(service: service, samples: MatchStore.debugSampleRavers)
         let sample = store.candidates[0]
         #expect(sample.isDemo)
         await store.pass(sample)
@@ -24,7 +24,7 @@ struct SocialTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         var date = Date(timeIntervalSince1970: 1000)
         let userID = UUID()
-        let store = MatchStore(userID: userID, service: service, now: { date }, defaults: defaults)
+        let store = MatchStore(userID: userID, service: service, now: { date }, defaults: defaults, samples: MatchStore.debugSampleRavers)
         await store.load()
         let sample = store.candidates[0]
         await store.like(sample)
@@ -36,7 +36,7 @@ struct SocialTests {
         #expect(!store.canChat(with: sample))
         date.addTimeInterval(1)
         #expect(await store.send("Hello", to: sample))
-        let reopened = MatchStore(userID: userID, service: service, now: { date }, defaults: defaults)
+        let reopened = MatchStore(userID: userID, service: service, now: { date }, defaults: defaults, samples: MatchStore.debugSampleRavers)
         await reopened.load()
         #expect(reopened.matches == [sample])
         #expect(reopened.thread(for: sample).map(\.text) == ["Hello"])

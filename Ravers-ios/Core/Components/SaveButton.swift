@@ -18,7 +18,7 @@ struct SaveButton: View {
                 .font(.brand(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
-                .glassEffect(RvGlass.standard, in: Circle())
+                .rvFlatGlass(RvGlass.standard, in: Circle())
         }
         .buttonStyle(RvGlassPressStyle())
     }

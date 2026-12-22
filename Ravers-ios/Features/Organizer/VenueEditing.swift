@@ -208,7 +208,7 @@ func addZone(_ plan: VenuePlan, name: String) -> VenuePlan {
     guard plan.zones.count < VenueRules.maxZones else { return plan }
     let n = plan.zones.count + 1
     let trimmed = String(name.trimmingCharacters(in: .whitespaces).uppercased().prefix(40))
-    let label = trimmed.isEmpty ? "ZONE \(n)" : trimmed
+    let label = trimmed.isEmpty ? "Zone \(n)" : trimmed
     let taken = Set(plan.zones.map(\.id))
     let slug = partySlug(name, max: 32)
     let id = uniqueZoneID(slug.isEmpty ? "zone-\(n)" : slug, taken)

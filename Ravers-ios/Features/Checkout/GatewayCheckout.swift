@@ -13,7 +13,11 @@ import Supabase
 /// webhook marks anything paid. The SDK finishing is never taken as proof of payment.
 @MainActor
 enum GatewayCheckout {
-    enum Outcome: Equatable { case paid, pending, failed(String) }
+    enum Outcome: Equatable {
+        case paid, pending, failed(String)
+        /// The server needs a mobile number: ask for it and pay again with it.
+        case phoneRequired
+    }
 
     struct Checkout: Decodable {
         let type: String
@@ -31,10 +35,13 @@ enum GatewayCheckout {
 
     enum PaymentError: LocalizedError {
         case message(String)
+        /// The server said no, with its code.
+        case declined(code: String?, message: String)
         case alreadyPaid
         var errorDescription: String? {
             switch self {
             case .message(let m): m
+            case .declined(_, let m): m
             case .alreadyPaid: "This is already paid."
             }
         }
@@ -54,86 +61,99 @@ enum GatewayCheckout {
     static func payTopup(amount: Int, phone: String? = nil) async throws -> Outcome {
         var body: [String: Any] = ["amount": amount]
         if let phone { body["phone"] = phone }
-        return try await pay(path: "/wallet/topups", body: body, ref: "topup-\(amount)")
+        return try await pay(path: "/wallet/topups", body: body, topup: true)
     }
 
-    /// Confirms every payment remembered on this phone whose result was lost (app closed mid-payment,
-    /// callback missed). Runs at launch and on resume, like Android.
-    static func confirmPending() async {
-        let prefix = "raverse.gateway."
-        let refs = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) }
-            .map { String($0.dropFirst(prefix.count)) }
-        for ref in refs { _ = await confirmRemembered(ref: ref) }
-    }
-
-    /// Asks the server for the final word on a payment remembered from an earlier attempt.
-    static func confirmRemembered(ref: String) async -> Outcome? {
-        guard let gid = UserDefaults.standard.string(forKey: key(ref)) else { return nil }
-        return try? await confirm(gid, ref: ref)
+    /// Checks every payment opened on this phone whose result was lost (app closed mid-payment, callback
+    /// missed), like Android. True when one was settled, so the caller should reload.
+    @discardableResult
+    static func confirmPending() async -> Bool {
+        await PendingPayments.shared.confirmAll(confirm)
     }
 
     private static func pay(path: String, phone: String?) async throws -> Outcome {
-        try await pay(path: path, body: phone.map { ["phone": $0] } ?? [:], ref: String(path.split(separator: "/")[2]))
+        try await pay(path: path, body: phone.map { ["phone": $0] } ?? [:])
     }
 
-    private static func pay(path: String, body: [String: Any], ref: String) async throws -> Outcome {
+    private static func pay(path: String, body: [String: Any], topup: Bool = false) async throws -> Outcome {
+        try await run(phoneSent: body["phone"] != nil, topup: topup, pending: .shared,
+                      start: { try await call("POST", path, body: body) }, openCheckout: open, confirm: confirm)
+    }
+
+    /// One payment: start, the payment screen, then always the server's answer, whatever the screen said
+    /// (Android runGatewayPayment). The order id is saved before the screen opens. A token load keeps
+    /// blocking a second one while the user may have paid; after a cancel or a failed screen it doesn't.
+    static func run(phoneSent: Bool, topup: Bool, pending: PendingPayments, pollEvery: Duration = .seconds(2),
+                    start: () async throws -> PayResponse, openCheckout: (Checkout) async throws -> Void,
+                    confirm: (String) async -> PendingPayments.Answer) async throws -> Outcome {
         let started: PayResponse
         do {
-            started = try await call("POST", path, body: body)
+            started = try await start()
         } catch PaymentError.alreadyPaid {
             return .paid
+        } catch PaymentError.declined(code: "PHONE_REQUIRED", _) where !phoneSent {
+            return .phoneRequired
         }
-        UserDefaults.standard.set(started.gateway_order_id, forKey: key(ref))
+        let id = started.gateway_order_id
+        pending.remember(id, topup: topup)
 
-        if started.status != "pending", let c = started.checkout {
-            switch c.type {
-            case "dummy":
-                // Simulated payments are never allowed in a release build.
-                #if !DEBUG
-                throw PaymentError.message("Payments are temporarily unavailable. You have not been charged.")
-                #endif
-            case "cashfree":
-                guard let session = c.payment_session_id, !session.isEmpty, let orderID = c.order_id,
-                      let env = c.environment?.uppercased(), env == "SANDBOX" || env == "PRODUCTION" else {
-                    throw PaymentError.message("Payment checkout is unavailable. You have not been charged.")
-                }
-                guard CashfreeCheckout.shared.isAvailable else { throw CashfreeCheckout.CheckoutError.sdkUnavailable }
-                do {
-                    try await CashfreeCheckout.shared.pay(orderID: orderID, paymentSessionID: session, sandbox: env == "SANDBOX")
-                } catch CashfreeCheckout.CheckoutError.cancelled {
-                    // Cancelled on screen, but money may still have moved (UPI app): ask the server.
-                }
-            default:
-                throw PaymentError.message("Unsupported payment type. You have not been charged.")
+        if started.status != "pending", let checkout = started.checkout {
+            do {
+                try await openCheckout(checkout)
+            } catch {
+                // Cancelled or failed on screen, but money may still have moved (UPI app): ask the server.
+                let outcome = pending.settle(id, await confirm(id))
+                guard outcome == .pending else { return outcome }
+                pending.unblock(id)
+                if case CashfreeCheckout.CheckoutError.cancelled = error { return .pending }
+                throw error
             }
         }
 
-        // Confirm with the server. UPI can take a few seconds to settle.
-        var outcome = try await confirm(started.gateway_order_id, ref: ref)
+        // UPI can take a few seconds to settle.
+        var answer = await confirm(id)
+        var outcome = pending.settle(id, answer)
         var attempt = 0
-        while outcome == .pending && attempt < 5 {
+        while outcome == .pending && answer != .unreachable && attempt < 5 {
             attempt += 1
-            try await Task.sleep(for: .seconds(2))
-            outcome = try await confirm(started.gateway_order_id, ref: ref)
+            try await Task.sleep(for: pollEvery)
+            answer = await confirm(id)
+            outcome = pending.settle(id, answer)
         }
         return outcome
     }
 
-    private static func confirm(_ gid: String, ref: String) async throws -> Outcome {
-        let r: ConfirmResponse = try await call("POST", "/checkout/\(gid)/confirm", body: [:])
-        switch r.status {
-        case "paid":
-            UserDefaults.standard.removeObject(forKey: key(ref))
-            return .paid
-        case "failed":
-            UserDefaults.standard.removeObject(forKey: key(ref))
-            return .failed(r.code.map { WalletMessages.forCode($0, nil) } ?? "Payment didn't go through. Try again.")
+    private static func open(_ c: Checkout) async throws {
+        switch c.type {
+        case "dummy":
+            // Simulated payments are never allowed in a release build.
+            #if !DEBUG
+            throw PaymentError.message("Payments are temporarily unavailable. You have not been charged.")
+            #endif
+        case "cashfree":
+            guard let session = c.payment_session_id, !session.isEmpty, let orderID = c.order_id,
+                  let env = c.environment?.uppercased(), env == "SANDBOX" || env == "PRODUCTION" else {
+                throw PaymentError.message("Payment checkout is unavailable. You have not been charged.")
+            }
+            guard CashfreeCheckout.shared.isAvailable else { throw CashfreeCheckout.CheckoutError.sdkUnavailable }
+            try await CashfreeCheckout.shared.pay(orderID: orderID, paymentSessionID: session, sandbox: env == "SANDBOX")
         default:
-            return .pending
+            throw PaymentError.message("Unsupported payment type. You have not been charged.")
         }
     }
 
-    private static func key(_ ref: String) -> String { "raverse.gateway.\(ref.lowercased())" }
+    private static func confirm(_ gid: String) async -> PendingPayments.Answer {
+        do {
+            let r: ConfirmResponse = try await call("POST", "/checkout/\(gid)/confirm", body: [:])
+            return .status(r.status, code: r.code)
+        } catch PaymentError.alreadyPaid {
+            return .status("paid", code: nil)
+        } catch PaymentError.declined(let code, _) {
+            return .declined(code)
+        } catch {
+            return .unreachable
+        }
+    }
 
     private static func call<T: Decodable>(_ method: String, _ path: String, body: [String: Any]) async throws -> T {
         let client = try SupabaseManager.shared.makeClient()
@@ -163,8 +183,8 @@ enum GatewayCheckout {
             case "PRICE_MISMATCH": throw PaymentError.message("The price changed. Go back and try again. You have not been charged.")
             case "SOLD_OUT": throw PaymentError.message("This pass just sold out. You have not been charged.")
             default:
-                throw PaymentError.message(WalletMessages.forCode(err?.code, err?.message ?? "Payment could not be started.")
-                                           + " You have not been charged.")
+                throw PaymentError.declined(code: err?.code, message: WalletMessages.forCode(
+                    err?.code, err?.message ?? "Payment could not be started.") + " You have not been charged.")
             }
         }
         return try JSONDecoder().decode(T.self, from: data)

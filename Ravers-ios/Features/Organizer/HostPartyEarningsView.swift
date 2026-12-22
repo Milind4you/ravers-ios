@@ -25,7 +25,7 @@ struct HostPartyEarningsView: View {
                         RvEmptyState(symbol: "indianrupeesign.circle", title: "No organizers yet",
                                      message: "Organizers show here once a Host a Party request is published.")
                     } else {
-                        if let error { RvBanner(message: "Couldn't refresh. \(error)", actionTitle: "RETRY") { Task { await load() } } }
+                        if let error { RvBanner(message: "Couldn't refresh. \(error)", actionTitle: "Retry") { Task { await load() } } }
                         summary
                         ForEach(organizers) { OrganizerCard(organizer: $0) }
                     }
@@ -75,7 +75,7 @@ private struct EarningsFigure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RvSpace.xxs) {
             Text(value).rvStyle(big ? RvType.readoutM : RvType.price).foregroundStyle(Rv.text).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).lineLimit(1)
+            Text(label).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -156,7 +156,7 @@ private struct PartyEarnings: View {
                     }
                 }
                 .padding(.horizontal, RvSpace.m)
-                .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
+                .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
             }
         }
     }

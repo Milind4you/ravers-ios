@@ -31,7 +31,7 @@ enum CheckInLook: Equatable {
     case admit(people: Int, pass: String?, holder: String?)
     case refuse(title: String, detail: String?)
 
-    static func people(_ n: Int) -> String { n == 1 ? "1 PERSON" : "\(n) PEOPLE" }
+    static func people(_ n: Int) -> String { n == 1 ? "1 person" : "\(n) people" }
 
     init(_ r: CheckInReply) {
         if r.ok { self = .admit(people: r.quantity ?? 1, pass: r.pass, holder: r.holder); return }
@@ -40,13 +40,13 @@ enum CheckInLook: Equatable {
         case "ALREADY_USED":
             let when = r.usedAt.flatMap { PartyRow.date($0) }.map { "Scanned in at \($0.formatted(date: .omitted, time: .shortened))" }
             let detail = [when, who.isEmpty ? nil : who].compactMap { $0 }.joined(separator: " · ")
-            self = .refuse(title: "ALREADY USED", detail: detail.isEmpty ? nil : detail)
-        case "WRONG_PARTY": self = .refuse(title: "WRONG PARTY", detail: r.party.map { "This pass is for \($0)." })
-        case "NOT_PAID": self = .refuse(title: "NOT PAID", detail: "This booking hasn't been paid. Don't let them in on it.")
-        case "CANCELLED": self = .refuse(title: "CANCELLED", detail: "This pass was cancelled and refunded.")
-        case "NOT_FOUND": self = .refuse(title: "NOT A PASS", detail: "That code isn't a RAVERS pass.")
-        case "NOT_ADMIN": self = .refuse(title: "NOT ALLOWED", detail: "Only this party's organizers can check guests in.")
-        default: self = .refuse(title: "TRY AGAIN", detail: "Something went wrong. Scan again.")
+            self = .refuse(title: "Already used", detail: detail.isEmpty ? nil : detail)
+        case "WRONG_PARTY": self = .refuse(title: "Wrong party", detail: r.party.map { "This pass is for \($0)." })
+        case "NOT_PAID": self = .refuse(title: "Not paid", detail: "This booking hasn't been paid. Don't let them in on it.")
+        case "CANCELLED": self = .refuse(title: "Cancelled", detail: "This pass was cancelled and refunded.")
+        case "NOT_FOUND": self = .refuse(title: "Not a pass", detail: "That code isn't a RAVERS pass.")
+        case "NOT_ADMIN": self = .refuse(title: "Not allowed", detail: "Only this party's organizers can check guests in.")
+        default: self = .refuse(title: "Try again", detail: "Something went wrong. Scan again.")
         }
     }
 }
@@ -80,7 +80,7 @@ struct OrganizerCheckInView: View {
             HStack(spacing: RvSpace.m) {
                 CircleIconButton("xmark", label: "Close check-in", background: .black.opacity(0.45)) { dismiss() }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("CHECK IN").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
+                    Text("Check in").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
                     if let partyName { Text(partyName).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(1) }
                 }
                 Spacer()
@@ -96,7 +96,7 @@ struct OrganizerCheckInView: View {
         }
         .overlay(alignment: .bottom) {
             if look != nil {
-                RvButton("SCAN NEXT", symbol: "qrcode") { look = nil }.padding(RvSpace.gutter)
+                RvButton("Scan next", symbol: "qrcode") { look = nil }.padding(RvSpace.gutter)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -140,7 +140,7 @@ struct OrganizerCheckInView: View {
             if let e = r.expected { expected = e }
             next = CheckInLook(r)
         } catch {
-            next = .refuse(title: "TRY AGAIN", detail: "Couldn't reach RAVERS. Check the connection and scan again.")
+            next = .refuse(title: "Try again", detail: "Couldn't reach RAVERS. Check the connection and scan again.")
         }
         if case .admit = next {
             UINotificationFeedbackGenerator().notificationOccurred(.success)

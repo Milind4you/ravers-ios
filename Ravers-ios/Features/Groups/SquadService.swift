@@ -35,6 +35,9 @@ enum SquadError: LocalizedError {
         default: "Something went wrong. Please try again."
         }
     }
+
+    /// The server was reached, whatever it said.
+    static func answered(_ error: Error) -> Bool { error is SquadError || error is PostgrestError || error is StorageError }
 }
 
 @MainActor
@@ -70,7 +73,7 @@ final class SquadService: SquadServicing {
     func mySquads() async throws -> [Squad] {
         let groups: [MyGroup] = try await call("community_my_groups")
         var out: [Squad] = []
-        for g in groups where g.kind == "squad" {
+        for g in groups {
             struct Answer: Decodable { let ok: Bool; let group: GroupDetail? }
             let answer: Answer = try await call("community_group", ["p_group": .string(g.id)])
             guard answer.ok, let d = answer.group else { continue }
@@ -78,7 +81,7 @@ final class SquadService: SquadServicing {
                              isOwner: d.isOwner,
                              members: d.members.map { SquadMember(id: $0.id.lowercased(), name: $0.name,
                                                                   avatarPath: $0.avatarPath, role: $0.role) },
-                             lastMessageAt: g.lastMessageAt, lastMessage: g.lastMessage))
+                             lastMessageAt: g.lastMessageAt, lastMessage: g.lastMessage, kind: g.kind))
         }
         return out
     }
@@ -99,20 +102,30 @@ final class SquadService: SquadServicing {
         struct Row: Decodable {
             let id: String; let body: String; let createdAt: Date; let sentAt: Date?; let sender: CommunityPerson
             let kind: String?; let mediaPath: String?; let sticker: String?; let lat: Double?; let lng: Double?
-            let pk: String?; let sig: String?
+            let pk: String?; let sig: String?; let durationMs: Int?
         }
-        let rows: [Row] = try await call("community_group_messages", ["p_group": .string(groupID), "p_before": .null])
+        let which: [String: AnyJSON] = ["p_group": .string(groupID), "p_before": .null]
+        var rows: [Row] = try await call("community_group_messages", which)
+        // Voice notes live in their own list, so older apps never meet a kind they don't know. Without them the chat still opens.
+        if let voice: [Row] = try? await call("community_group_voice", which) { rows += voice }
         return rows.compactMap { r in
             guard let kind = SquadMessageKind(rawValue: r.kind ?? "text") else { return nil }
             return SquadMessage(id: r.id.lowercased(), groupID: groupID, senderID: r.sender.id.lowercased(),
                                 senderName: r.sender.name, kind: kind, body: r.body, mediaPath: r.mediaPath,
                                 sticker: r.sticker, lat: r.lat, lng: r.lng, sentAt: r.sentAt ?? r.createdAt,
-                                delivery: .server, pk: r.pk, sig: r.sig)
+                                delivery: .server, pk: r.pk, sig: r.sig, durationMs: r.durationMs)
         }
     }
 
     func send(_ m: SquadMessage) async throws {
         func num(_ v: Double?) -> AnyJSON { v.map { .double($0) } ?? .null }
+        if m.kind == .voice {
+            try await write("community_send_voice", [
+                "p_group": .string(m.groupID), "p_id": .string(m.id), "p_duration_ms": .integer(m.durationMs ?? 0),
+                "p_sent_at": .string(ISO8601DateFormatter().string(from: m.sentAt)),
+            ])
+            return
+        }
         try await write("community_send_item", [
             "p_group": .string(m.groupID), "p_id": .string(m.id), "p_kind": .string(m.kind.rawValue),
             "p_body": .string(m.body), "p_media_path": m.mediaPath.map { .string($0) } ?? .null,
@@ -122,10 +135,12 @@ final class SquadService: SquadServicing {
         ])
     }
 
+    private func isVoice(_ path: String) -> Bool { path.hasSuffix(".m4a") }
+
     func upload(photo: Data, path: String) async throws {
         do {
-            try await client().storage.from("group-media")
-                .upload(path, data: photo, options: FileOptions(contentType: "image/jpeg", upsert: false))
+            try await client().storage.from(isVoice(path) ? "group-voice" : "group-media")
+                .upload(path, data: photo, options: FileOptions(contentType: isVoice(path) ? "audio/mp4" : "image/jpeg", upsert: false))
         } catch {
             // Already uploaded by an earlier try that lost its answer: that's fine.
             if "\(error)".localizedCaseInsensitiveContains("exists") || "\(error)".contains("409") { return }
@@ -134,7 +149,7 @@ final class SquadService: SquadServicing {
     }
 
     func download(path: String) async throws -> Data {
-        try await client().storage.from("group-media").download(path: path)
+        try await client().storage.from(isVoice(path) ? "group-voice" : "group-media").download(path: path)
     }
 
     func registerKey(_ publicKey: String) async throws { try await social.registerNearbyKey(publicKey) }

@@ -89,6 +89,8 @@ final class EventSocialStore {
         Task { _ = try? await CommunityService.toggleLike(post.id) }
     }
 
+    func remove(_ post: CommunityPost) { posts.removeAll { $0.id == post.id } }
+
     func delete(_ post: CommunityPost) {
         posts.removeAll { $0.id == post.id }
         Task { try? await CommunityService.deletePost(post.id) }
@@ -115,10 +117,10 @@ struct EventWhenBadge: View {
     }
     private var text: String? {
         let cal = Calendar.current
-        if date < .now && date.addingTimeInterval(10 * 3600) > .now { return "HAPPENING NOW" }
-        if cal.isDateInToday(date) { return "HAPPENING TODAY" }
-        if cal.isDateInTomorrow(date) { return "TOMORROW" }
-        if date > .now, date.timeIntervalSinceNow < 7 * 86_400 { return "THIS WEEK" }
+        if date < .now && date.addingTimeInterval(10 * 3600) > .now { return "Happening now" }
+        if cal.isDateInToday(date) { return "Happening today" }
+        if cal.isDateInTomorrow(date) { return "Tomorrow" }
+        if date > .now, date.timeIntervalSinceNow < 7 * 86_400 { return "This week" }
         return nil
     }
 }
@@ -182,7 +184,7 @@ struct DirectionsButton: View {
             Label("Directions", systemImage: "location.fill")
                 .rvStyle(RvType.label).foregroundStyle(Rv.redText)
                 .padding(.horizontal, 12).frame(minHeight: 36)
-                .overlay(Capsule().stroke(Rv.red.opacity(0.6)))
+                .overlay(Capsule().stroke(Rv.hairline14))
                 .contentShape(Capsule())
         }
         .buttonStyle(RvPressStyle())
@@ -197,6 +199,7 @@ struct EventCommunitySection: View {
     let event: Event
     let open: (CommunityRoute) -> Void
     @State private var composing = false
+    @State private var moderation = PostModeration()
 
     var body: some View {
         VStack(alignment: .leading, spacing: RvSpace.l) {
@@ -209,6 +212,7 @@ struct EventCommunitySection: View {
             }
             discussion
         }
+        .postModeration(moderation, party: event.id) { store.remove($0) }
         .sheet(isPresented: $composing) {
             PostComposer(kind: .discussion, partyID: event.id, city: event.city,
                          categories: PostCategory.allCases.filter { $0 != .all }) {
@@ -226,7 +230,7 @@ struct EventCommunitySection: View {
                     HStack(spacing: RvSpace.s) {
                         Text("Going with friends?").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
                         if store.social.crews > 0 {
-                            Text("\(store.social.crews) OPEN").rvStyle(RvType.monoS).foregroundStyle(Color(hex: 0x8F7CFF))
+                            Text("\(store.social.crews) open").rvStyle(RvType.monoS).foregroundStyle(Color(hex: 0x8F7CFF))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: 0x8F7CFF)))
                         }
@@ -296,7 +300,9 @@ struct EventCommunitySection: View {
             } else {
                 ForEach(store.posts) { post in
                     PostCard(post: post, onLike: { store.like(post) }, onDelete: { store.delete(post) },
-                             onReport: { store.report(post.author) })
+                             onReport: { store.report(post.author) },
+                             onReportPost: { moderation.reporting = post },
+                             onHide: moderation.isModerator ? { moderation.hide(post) { store.remove(post) } } : nil)
                 }
             }
         }

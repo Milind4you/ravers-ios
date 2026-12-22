@@ -102,16 +102,16 @@ private struct DjApplyForm: View {
         ProfileSubpage("Apply as a DJ") {
             ProfileIntroCard(
                 status: existing?.status.uppercased(), statusDim: existing?.status == "declined",
-                title: existing == nil ? "PLAY FOR THE COMMUNITY" : "YOUR DJ APPLICATION",
+                title: existing == nil ? "Play for the community" : "Your DJ application",
                 message: existing.map { djStatusLine($0.status) }
                     ?? "Get your profile showcased on RAVERS.IN and be considered for sets at our parties. Share your sound and a mix we can listen to."
             )
-            ProfileField(label: "ARTIST NAME", text: $name, placeholder: "The name you play under",
+            ProfileField(label: "Artist name", text: $name, placeholder: "The name you play under",
                          capitalization: .words, enabled: editable && !busy)
-            ProfileField(label: "CITY", text: $city, placeholder: "Where you're based", symbol: "mappin",
+            ProfileField(label: "City", text: $city, placeholder: "Where you're based", symbol: "mappin",
                          capitalization: .words, enabled: editable && !busy)
             VStack(alignment: .leading, spacing: RvSpace.s) {
-                Eyebrow("YOUR SOUND", color: Rv.textMuted)
+                Eyebrow("Your sound", color: Rv.textMuted)
                 ProfileFlowLayout {
                     ForEach(djGenres, id: \.self) { g in
                         ProfileSelectChip(text: g, selected: genres.contains(g), enabled: editable && !busy) {
@@ -120,22 +120,22 @@ private struct DjApplyForm: View {
                     }
                 }
             }
-            ProfileField(label: "YEARS PLAYING", text: Binding(get: { years }, set: { years = String($0.filter(\.isNumber).prefix(2)) }),
+            ProfileField(label: "Years playing", text: Binding(get: { years }, set: { years = String($0.filter(\.isNumber).prefix(2)) }),
                          placeholder: "e.g. 3", keyboard: .numberPad, enabled: editable && !busy)
-            ProfileField(label: "MIX OR SET LINK", text: $mix, placeholder: "https://soundcloud.com/…", keyboard: .URL,
+            ProfileField(label: "Mix or set link", text: $mix, placeholder: "https://soundcloud.com/…", keyboard: .URL,
                          enabled: editable && !busy, hint: "SoundCloud, Mixcloud, YouTube or any link we can play")
-            ProfileField(label: "INSTAGRAM", text: $instagram, placeholder: "@yourhandle", enabled: editable && !busy, hint: "Optional")
-            ProfileField(label: "ABOUT YOU", text: $bio, placeholder: "Your sound, residencies, gigs you've played",
+            ProfileField(label: "Instagram", text: $instagram, placeholder: "@yourhandle", enabled: editable && !busy, hint: "Optional")
+            ProfileField(label: "About you", text: $bio, placeholder: "Your sound, residencies, gigs you've played",
                          capitalization: .sentences, multiline: true, enabled: editable && !busy,
                          hint: "\(bioCount) / \(djMaxBio)",
                          error: bioCount > djMaxBio ? "\(bioCount) / \(djMaxBio). Trim it down to send." : nil)
             if editable {
                 VStack(spacing: RvSpace.m) {
-                    RvButton(existing == nil ? "SEND APPLICATION" : "UPDATE APPLICATION", enabled: problems.isEmpty && !busy,
+                    RvButton(existing == nil ? "Send application" : "Update application", enabled: problems.isEmpty && !busy,
                              loading: sending, symbol: "paperplane.fill") { submit() }
-                    ProfileProblemList(title: "TO SEND", problems: problems)
+                    ProfileProblemList(title: "To send", problems: problems)
                     if existing != nil {
-                        RvButton("WITHDRAW APPLICATION", variant: .destructive, enabled: !busy, loading: withdrawing, height: 52) {
+                        RvButton("Withdraw application", variant: .destructive, enabled: !busy, loading: withdrawing, height: 52) {
                             confirmWithdraw = true
                         }
                         .padding(.top, RvSpace.s)

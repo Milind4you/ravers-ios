@@ -18,7 +18,10 @@ nonisolated struct Squad: Codable, Identifiable, Hashable {
     var members: [SquadMember]
     var lastMessageAt: Date?
     var lastMessage: String?
+    /// The server's word: "squad" for a friends group, others are ride, ticket and crew chats. Nil in older saves.
+    var kind: String? = nil
 
+    var isFriends: Bool { kind == nil || kind == "squad" }
     func member(_ uid: String) -> SquadMember? { members.first { $0.id == uid } }
     func isMember(_ uid: String) -> Bool { members.contains { $0.id == uid } }
 }
@@ -30,7 +33,7 @@ nonisolated struct SquadMember: Codable, Identifiable, Hashable {
     var role: String
 }
 
-nonisolated enum SquadMessageKind: String, Codable, Hashable { case text, image, sticker, location }
+nonisolated enum SquadMessageKind: String, Codable, Hashable { case text, image, voice, sticker, location }
 
 /// How a message got here (mine) or arrived (theirs).
 nonisolated enum SquadDelivery: String, Codable, Hashable {
@@ -40,6 +43,21 @@ nonisolated enum SquadDelivery: String, Codable, Hashable {
     case nearby
     /// Mine, not sent anywhere yet: waiting for internet or someone in range.
     case waiting
+    /// Mine, and the server said no.
+    case failed
+}
+
+/// How far a photo or voice note has come over Bluetooth. Same words as Android (Transfer in ChatLines.kt).
+nonisolated struct SquadTransfer: Equatable {
+    var percent: Int
+    var stalled: Bool
+
+    init(_ p: OfflineMediaProgress) { percent = 100 * p.done / max(1, p.total); stalled = p.stalled }
+
+    func label(mine: Bool) -> String {
+        if mine { return stalled ? "Sent \(percent)% · waiting for signal" : "Sending \(percent)%" }
+        return stalled ? "Stopped at \(percent)% · tap to retry" : "Receiving \(percent)%"
+    }
 }
 
 nonisolated struct SquadMessage: Codable, Identifiable, Hashable {
@@ -49,7 +67,7 @@ nonisolated struct SquadMessage: Codable, Identifiable, Hashable {
     var senderName: String
     let kind: SquadMessageKind
     var body: String
-    /// Server storage path for photos ("<group>/<id>.jpg"), once uploaded.
+    /// Server storage path for photos ("<group>/<id>.jpg") and voice notes (".m4a"), once uploaded.
     var mediaPath: String?
     var sticker: String?
     var lat: Double?
@@ -60,6 +78,12 @@ nonisolated struct SquadMessage: Codable, Identifiable, Hashable {
     /// passed on offline (nil for messages written before Offline Groups).
     var pk: String? = nil
     var sig: String? = nil
+    /// The file as named by a message over the mesh shared with Android (base64 SHA-256 and bytes).
+    var sha: String? = nil
+    var size: Int? = nil
+    var durationMs: Int? = nil
+
+    var hasFile: Bool { kind == .image || kind == .voice }
 
     /// What the author signs. Photos are covered by the hash of the exact JPEG bytes.
     func proofText(photo: Data?) -> String {
@@ -80,7 +104,8 @@ nonisolated struct SquadMessage: Codable, Identifiable, Hashable {
         switch kind {
         case .text: body
         case .image: body.isEmpty ? "Photo" : "Photo · \(body)"
-        case .sticker: SquadSticker.find(sticker)?.caption.capitalized ?? "Sticker"
+        case .voice: "Voice note"
+        case .sticker: SquadSticker.find(sticker)?.spoken ?? "Sticker"
         case .location: body.isEmpty ? "Location" : "Location · \(body)"
         }
     }
@@ -91,6 +116,8 @@ nonisolated struct SquadSticker: Identifiable, Hashable {
     let id: String
     let emoji: String
     let caption: String
+    /// "Meet here", for lists and VoiceOver.
+    var spoken: String { caption.prefix(1) + caption.dropFirst().lowercased() }
 
     static let all: [SquadSticker] = [
         .init(id: "drop_fire", emoji: "🔥", caption: "DROP!"),
@@ -118,21 +145,23 @@ nonisolated struct SquadSticker: Identifiable, Hashable {
 enum SquadLink: Equatable {
     case online(nearby: Int)
     case offlineNearby(Int)
+    /// Phones on the Bluetooth mesh shared with Android. They may be members or just pass messages on.
+    case offlineMesh(Int)
     case offlineAlone
+    case noKey, notAllowed, bluetoothOff, removed
 
-    var title: String {
-        switch self {
-        case .online: "Online"
-        case .offlineNearby: "Offline mode"
-        case .offlineAlone: "Offline mode"
-        }
-    }
+    var title: String { isOnline ? "Online" : "Offline mode" }
 
     var detail: String {
         switch self {
         case .online(let n): n > 0 ? "\(n) nearby too" : "Messages go through the internet"
         case .offlineNearby(let n): "\(n) \(n == 1 ? "member" : "members") in range · Wi-Fi / Bluetooth"
-        case .offlineAlone: "Messages send when a member is in range or internet is back"
+        case .offlineMesh(let n): "\(n) \(n == 1 ? "phone" : "phones") nearby · Bluetooth"
+        case .offlineAlone: OfflineCopy.alone
+        case .noKey: OfflineCopy.noKey
+        case .notAllowed: OfflineCopy.allow
+        case .bluetoothOff: OfflineCopy.turnOn
+        case .removed: OfflineCopy.removed
         }
     }
 
@@ -143,7 +172,7 @@ enum SquadLink: Equatable {
 enum SquadPhoto {
     static let maxBytes = 300_000
 
-    static func prepare(_ data: Data) -> Data? {
+    static func prepare(_ data: Data, maxBytes: Int = maxBytes) -> Data? {
         guard let image = UIImage(data: data) else { return nil }
         for side in [1600.0, 1280, 1024, 800, 640] {
             let scale = min(1, side / max(image.size.width, image.size.height))

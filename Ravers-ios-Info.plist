@@ -56,14 +56,24 @@
 	<string>Find ravers at the same party, and chat with your matches and Offline Groups over Wi-Fi, even without internet.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Find parties in your city, and share a pin with your Offline Group when you choose to. Your location is never tracked in the background.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ask the party planner out loud, and record voice notes for your group chats when you choose to.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turn what you say to the party planner into text.</string>
 	<key>SUPABASE_ANON_KEY</key>
 	<string>$(SUPABASE_ANON_KEY)</string>
 	<key>SUPABASE_URL</key>
 	<string>$(SUPABASE_URL)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>bluetooth-peripheral</string>
+	</array>
 	<key>UIAppFonts</key>
 	<array>
 		<string>bricolage.ttf</string>
 		<string>geist.ttf</string>
+		<string>geist_mono.ttf</string>
 		<string>instrument_serif_italic.ttf</string>
 	</array>
 </dict>

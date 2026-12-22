@@ -100,7 +100,7 @@ struct PartySearchBar: View {
             }
         }
         .padding(.horizontal, RvSpace.l).frame(minHeight: 52)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .rvFlatGlass(.regular.interactive(), in: Capsule())
         .contentShape(Capsule())
         .onTapGesture { focused.wrappedValue = true }
         .task(id: text.isEmpty) {

@@ -20,6 +20,8 @@ struct PartyView: View {
     @State private var showAllArtists = false
     @State private var openEvent: Event?
     @State private var searchText = ""
+    @State private var openRides = false
+    @State private var pastHeader = false
     /// Going / discussion counts on the cards, kept live while the list is on screen.
     @State private var cardSocial: [String: PartyCardSocial] = [:]
     @State private var cardLive = CommunityLive()
@@ -53,71 +55,113 @@ struct PartyView: View {
     /// The flagged artist of the week when they play here, else the top headliner.
     private var artistOfWeek: Dj? { djs.first { ArtistCatalog.info(for: $0).featured } ?? djs.first }
 
+    @Environment(VaultStore.self) private var vault
+    @Environment(WalletStore.self) private var wallet
+    @Environment(\.jumpToTab) private var jumpToTab
+    @Environment(\.showVaultPasses) private var showVaultPasses
+    @State private var showSearch = false
+    @State private var payAtBar = false
+
+    /// Party you go to next (else the soonest one) for the carpools card.
+    private var rideTo: Event? {
+        let today = Calendar.current.startOfDay(for: .now)
+        return vault.tickets.filter { $0.isActive && $0.event.date >= today }.min { $0.event.date < $1.event.date }?.event
+            ?? model.events.first
+    }
+    private var deck: [DeckCard] { DeckCard.deck(tickets: vault.tickets, rideTo: rideTo) }
+    /// Rave Tokens left, shown on the pass card when the wallet is on and there is something to spend.
+    private var tokensLeft: Int? { wallet.flags.walletEnabled && wallet.balance > 0 ? wallet.balance : nil }
+
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                PartyHero {
-                    HStack(spacing: 8) {
-                        mapButton
-                        cityPicker
-                    }
+                TabHeader("Parties",
+                          contextLine: ContextLine(text: city.map(CityCatalog.canonical) ?? "All cities", clickLabel: "Change city",
+                                                   onClick: { showCityPicker = true }),
+                          logo: true, plannerSlot: true) {
+                    CircleIconButton("map", label: "Show parties on a map") { showMap = true }
+                    CircleIconButton("magnifyingglass", label: "Search parties") { showSearch = true }
                 }
-                Section {
-                    if searching {
-                        PartySearchResults(query: searchText, events: searchPool, djs: Dj.from(model.events), city: city,
-                                           savedIDs: savedIDs, genres: model.genres,
-                                           onPick: { searchText = $0 },
-                                           onOpen: { openEvent = $0 },
-                                           onOpenDj: { openDj = $0 },
-                                           onSave: toggleSave)
-                            .padding(.bottom, 40)
-                    } else {
-                    if let artistOfWeek {
-                        ArtistOfWeekCard(dj: artistOfWeek) { openDj = artistOfWeek }
-                            .padding(.horizontal, 18).padding(.top, 4)
-                    }
-                    if !djs.isEmpty {
-                        TrendingDjRow(djs: djs, onOpen: { openDj = $0 }, onSeeAll: { showAllArtists = true })
-                    }
-                    WhenTiles(selected: $when)
-                        .padding(.horizontal, 18).padding(.vertical, 8)
-                    content
-                    }
-                } header: {
-                    VStack(spacing: 0) {
-                        HStack(spacing: RvSpace.s) {
-                            PartySearchBar(text: $searchText, focused: $searchFocused, hints: searchHints)
-                            if searching {
-                                Button("Cancel") {
-                                    withAnimation(.snappy) { searchText = ""; searchFocused = false }
-                                }
-                                .font(.brand(size: 15, weight: .semibold)).foregroundStyle(Color.rvText)
-                                .frame(minHeight: 44)
-                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .background(alignment: .topLeading) {
+                    // Red bloom, top left; it scrolls away with the header (2b RedBloomBackground).
+                    RadialGradient(colors: [Rv.red.opacity(0.30), Rv.red.opacity(0.08), .clear], center: .topLeading,
+                                   startRadius: 0, endRadius: 430)
+                        .frame(width: 540, height: 430)
+                        .offset(y: -120)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                PartyDeckView(cards: deck) { card in
+                    switch card {
+                    case .pass(let event, let admits, let isNext):
+                        TonightCard(eyebrow: isNext ? "Your next pass" : "Upcoming pass", event: event, admits: admits,
+                                    tokensLeft: tokensLeft,
+                                    onOpen: { openEvent = event },
+                                    onShowPass: { showVaultPasses?() ?? jumpToTab?(.vault(.passes)) },
+                                    onPay: tokensLeft == nil ? nil : { payAtBar = true })
+                    case .feature(let feature, let line):
+                        FeatureCard(feature: feature, line: line) {
+                            switch feature {
+                            case .groupPass: withAnimation { proxy.scrollTo("genres", anchor: .top) }
+                            case .rides: openRides = true
+                            case .partner: jumpToTab?(.partner)
                             }
                         }
-                        .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, searching ? 10 : 2)
-                        .animation(.snappy, value: searching)
-                        if !searching { genreChips }
                     }
-                    .background(Color.rvBackground)
+                }
+                .padding(.top, RvSpace.xs)
+                WhenTabs(selected: $when)
+                    .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.l)
+
+                Section {
+                    if !djs.isEmpty {
+                        DjRow(djs: djs) { openDj = $0 }
+                            .padding(.top, RvSpace.s).padding(.bottom, RvSpace.l)
+                    }
+                    content
+                    if model.loaded || !model.events.isEmpty {
+                        RvSignOff().padding(.horizontal, RvSpace.gutter)
+                    }
+                } header: {
+                    genreChips.id("genres")
                 }
             }
-            .padding(.bottom, 28)
             .frame(maxWidth: 560)
-            .scrollDismissesKeyboard(.immediately)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.rvBackground.ignoresSafeArea())
+        .plannerScrollHide(.party)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 240 } action: { _, past in
+            pastHeader = past
+        }
+        }
+        // Once the header has scrolled away, the status bar area turns black so cards never slide under the clock.
+        .overlay(alignment: .top) {
+            GeometryReader { g in
+                Rv.background
+                    .frame(height: g.safeAreaInsets.top)
+                    .offset(y: -g.safeAreaInsets.top)
+            }
+            .frame(height: 0)
+            .opacity(pastHeader ? 1 : 0)
+            .animation(.easeOut(duration: 0.15), value: pastHeader)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .background(Rv.background.ignoresSafeArea())
         .refreshable { await model.load() }
         .task {
             await model.load()
             await ArtistFollows.shared.refresh(Dj.from(model.events))
         }
         .toolbar(.hidden, for: .navigationBar)
+        .tabBarRoot()
         .navigationDestination(item: $openEvent) { EventDetailView(event: $0) }
         .navigationDestination(item: $openDj) { ArtistProfileView(dj: $0) }
         .navigationDestination(isPresented: $showAllArtists) { AllArtistsView(djs: djs) }
+        .navigationDestination(isPresented: $openRides) { RidesView(kind: .carpool, partyID: rideTo?.id) }
+        .fullScreenCover(isPresented: $showSearch) { searchCover }
+        .fullScreenCover(isPresented: $payAtBar) { PayFlowView() }
         .fullScreenCover(isPresented: $showMap) {
             PartyMapView(events: mapEvents, focusCity: city, savedIDs: savedIDs, onSave: toggleSave) { event in
                 showMap = false
@@ -134,6 +178,30 @@ struct PartyView: View {
         }
     }
 
+    /// Full-screen search, as on Android (PartySearchView).
+    private var searchCover: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: RvSpace.s) {
+                PartySearchBar(text: $searchText, focused: $searchFocused, hints: searchHints)
+                Button("Cancel") { searchText = ""; searchFocused = false; showSearch = false }
+                    .rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text).frame(minHeight: 44)
+            }
+            .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.s)
+            ScrollView {
+                PartySearchResults(query: searchText, events: searchPool, djs: Dj.from(model.events), city: city,
+                                   savedIDs: savedIDs, genres: model.genres,
+                                   onPick: { searchText = $0 },
+                                   onOpen: { e in showSearch = false; openEvent = e },
+                                   onOpenDj: { d in showSearch = false; openDj = d },
+                                   onSave: toggleSave)
+                    .padding(.bottom, 40)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .background(Rv.background.ignoresSafeArea())
+        .onAppear { searchFocused = true }
+    }
+
     // MARK: - Pieces
 
     private var cityPicker: some View {
@@ -145,7 +213,7 @@ struct PartyView: View {
             }
             .font(.brand(size: 14, weight: .semibold))
             .padding(.horizontal, 14).frame(minHeight: 44)
-            .glassEffect(.regular.interactive(), in: Capsule())
+            .rvFlatGlass(.regular.interactive(), in: Capsule())
         }
         .accessibilityLabel("City, \(city ?? "All cities"). Change city")
     }
@@ -157,76 +225,65 @@ struct PartyView: View {
                 .font(.brand(size: 16, weight: .semibold))
                 .foregroundStyle(Color.rvRed)
                 .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: Circle())
+                .rvFlatGlass(.regular.interactive(), in: Circle())
         }
         .accessibilityLabel("Show parties on a map")
     }
 
     private var genreChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer {
-                HStack(spacing: 8) {
-                    ForEach(model.genres, id: \.self) { genre in
-                        GenreChip(genre: genre, selected: model.selectedGenre == genre) {
-                            withAnimation(.snappy) { model.selectedGenre = genre }
-                        }
+            HStack(spacing: RvSpace.s) {
+                ForEach(model.genres, id: \.self) { genre in
+                    GenreChip(genre: genre, selected: model.selectedGenre == genre) {
+                        withAnimation(.snappy) { model.selectedGenre = genre }
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 8)
             }
+            .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.m).padding(.bottom, RvSpace.s)
         }
-        .background(Color.rvBackground)
+        .background(Rv.background)
     }
 
     @ViewBuilder private var content: some View {
         if let error = model.errorMessage, model.events.isEmpty {
-            emptyState(title: "Signal lost", message: error, action: "Try again") { Task { await model.load() } }
+            RvErrorState(message: error) { Task { await model.load() } }
+                .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl)
         } else if !model.loaded && model.isLoading && shown.isEmpty {
-            ProgressView().tint(.rvRed).frame(maxWidth: .infinity).padding(.vertical, 40)
+            VStack(spacing: RvSpace.xl) {
+                ForEach(0..<3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: RvRadius.card).fill(Rv.surface).frame(height: 320)
+                }
+            }
+            .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl)
+            .accessibilityLabel("Loading parties")
         } else if shown.isEmpty {
-            emptyState(
+            RvEmptyState(
+                symbol: "waveform",
                 title: when.map { "No parties \($0.label.lowercased())" }
                     ?? (city != nil && model.selectedGenre == "All" ? "No nights in \(city!) yet" : "No \(model.selectedGenre) nights yet"),
                 message: when != nil ? "Nothing on for that date yet. Browse every upcoming party instead."
                     : "Nothing on the calendar for this sound right now. Check back soon or browse every party.",
-                action: "Show all"
+                actionTitle: "Show all"
             ) {
                 withAnimation { model.selectedGenre = "All"; city = nil; when = nil }
             }
+            .padding(.top, RvSpace.xl)
         } else {
-            LazyVStack(spacing: 14) {
+            LazyVStack(spacing: RvSpace.xl) {
                 ForEach(shown) { event in
                     Button { openEvent = event } label: {
-                        PartyRowCard(event: event, isSaved: savedIDs.contains(event.id), social: cardSocial[event.id]) { toggleSave(event) }
+                        PartyRowCard(event: event, isSaved: savedIDs.contains(event.id), showCity: city == nil) { toggleSave(event) }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RvPressStyle(scale: 0.985))
                     .accessibilityHint("Opens the party")
                 }
             }
-            .animation(.easeOut(duration: 0.25), value: cardSocial)
-            .padding(.horizontal, 18).padding(.top, 4)
-            .task(id: shown.map(\.id)) { await loadCardSocial() }
-            .onAppear {
-                cardLive.start("party-cards", tables: [.init(name: "party_social_counts"), .init(name: "community_posts")]) {
-                    await loadCardSocial()
-                }
-            }
-            .onDisappear { cardLive.stop() }
+            .padding(.horizontal, RvSpace.gutter)
         }
     }
 
     private func emptyState(title: String, message: String, action: String, perform: @escaping () -> Void) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: "waveform").font(.brand(size: 34)).foregroundStyle(Color.rvRed)
-            Text(title).font(.brand(size: 20, weight: .black)).foregroundStyle(Color.rvText)
-            Text(message).font(.brand(size: 15)).foregroundStyle(Color.rvTextMuted).multilineTextAlignment(.center)
-            Button(action, action: perform)
-                .font(.brand(size: 15, weight: .semibold)).foregroundStyle(Color.rvText)
-                .padding(.horizontal, 18).frame(minHeight: 44)
-                .glassEffect(.regular.interactive(), in: Capsule())
-                .padding(.top, 6)
-        }
-        .frame(maxWidth: .infinity).padding(.horizontal, 32).padding(.vertical, 40)
+        RvEmptyState(symbol: "waveform", title: title, message: message, actionTitle: action, onAction: perform)
     }
 
     /// Keeps the last good counts when the server can't be reached (or Community isn't switched on yet).

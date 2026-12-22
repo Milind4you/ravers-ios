@@ -157,7 +157,7 @@ private struct AmountKeypad: View {
                 else { Image(systemName: "delete.left").font(.system(size: 22)).foregroundStyle(Rv.text) }
             }
             .frame(maxWidth: .infinity).frame(height: 64)
-            .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.m))
+            .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.m))
             .contentShape(Rectangle())
         }
         .buttonStyle(RvGlassPressStyle())
@@ -213,14 +213,14 @@ private struct PaymentQrScreen: View {
                 if expired {
                     RoundedRectangle(cornerRadius: RvRadius.m).fill(Rv.background.opacity(0.88))
                         .frame(width: 280 + RvSpace.l * 2, height: 280 + RvSpace.l * 2)
-                    Text("CODE EXPIRED").rvStyle(RvType.displayS).foregroundStyle(Rv.text)
+                    Text("Code expired").rvStyle(RvType.displayS).foregroundStyle(Rv.text)
                 }
             }
             Text(expired ? "Make a new code if the till didn't scan this one."
                  : "Show this to the till · \(secondsLeft / 60):\(String(format: "%02d", secondsLeft % 60))")
                 .rvStyle(RvType.mono).foregroundStyle(expired ? Rv.warning : Rv.textMuted).multilineTextAlignment(.center)
             Spacer()
-            RvButton("DONE", variant: .secondary, action: onDone)
+            RvButton("Done", variant: .secondary, action: onDone)
         }
     }
 
@@ -232,13 +232,13 @@ private struct PaymentQrScreen: View {
                 .background(Circle().fill(Rv.success.opacity(0.14)))
                 .overlay(Circle().stroke(Rv.success.opacity(0.6), lineWidth: 2))
             RaveTokenAmount(amount: abs(paid.amount), numberStyle: RvType.displayXL)
-            Text("PAID").rvStyle(RvType.displayS).foregroundStyle(Rv.success)
+            Text("Paid").rvStyle(RvType.displayS).foregroundStyle(Rv.success)
             if let who = paid.vendor_name ?? paid.label {
                 Text(who).rvStyle(RvType.mono).foregroundStyle(Rv.textMuted)
             }
             Text("\(RaveTokens.label(wallet.balance)) left").rvStyle(RvType.mono).foregroundStyle(Rv.textMuted)
             Spacer()
-            RvButton("DONE", action: onDone)
+            RvButton("Done", action: onDone)
         }
         .accessibilityElement(children: .combine)
     }
@@ -255,6 +255,9 @@ struct LoadTokensView: View {
     @State private var phone = ""
     @State private var working = false
     @State private var message: String?
+    @State private var askPhone = false
+    /// An earlier load is still unsettled: a second one could charge twice.
+    private var blocked: Bool { PendingPayments.shared.hasPendingTopup }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -306,17 +309,20 @@ struct LoadTokensView: View {
                             .overlay(RoundedRectangle(cornerRadius: RvRadius.s).stroke(Rv.border))
                             .accessibilityLabel("Phone for the receipt")
                     }
+                    if blocked && !working { RvBanner(message: CheckoutCopy.topupStillProcessing) }
                 }
                 .padding(.horizontal, RvSpace.gutter)
                 .padding(.bottom, RvSpace.l)
             }
-            RvButton("PAY \(Fmt.rupees(amount)) FOR \(RaveTokens.label(amount))", enabled: agreed && !wallet.isFrozen,
+            RvButton("Pay \(Fmt.rupees(amount)) for \(RaveTokens.label(amount))", enabled: agreed && !wallet.isFrozen && (!blocked || working),
                      loading: working) { pay() }
                 .padding(RvSpace.gutter)
         }
         .background(Rv.background.ignoresSafeArea())
         .raveTokensIntroGate()
         .interactiveDismissDisabled(working)
+        .task { if await GatewayCheckout.confirmPending() { await wallet.refresh() } }
+        .phonePrompt($askPhone) { pay(asked: $0) }
         .alert("Couldn't load Rave Tokens", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) { }
         } message: { Text(message ?? "") }
@@ -329,16 +335,24 @@ struct LoadTokensView: View {
         }
     }
 
-    private func pay() {
-        guard !working else { return }
+    /// The optional field is used when filled in; `asked` is a number typed after the server needed one.
+    private func pay(asked: String? = nil) {
+        guard !working, !blocked else { return }
+        let typed = normalizePhone(phone)
+        if asked == nil, typed == nil, !phone.trimmingCharacters(in: .whitespaces).isEmpty {
+            message = "Enter a 10-digit mobile number"
+            return
+        }
         working = true
         Task {
-            let digits = phone.filter(\.isNumber)
-            let result = await wallet.load(amount: amount, phone: digits.isEmpty ? nil : String(digits.suffix(10)))
+            let result = await wallet.load(amount: amount, phone: asked ?? typed)
             working = false
-            if let result { message = result } else {
+            switch result {
+            case .loaded:
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 dismiss()
+            case .phoneRequired: askPhone = true
+            case .message(let m): message = m
             }
         }
     }

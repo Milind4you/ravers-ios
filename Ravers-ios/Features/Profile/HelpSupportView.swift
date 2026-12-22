@@ -10,8 +10,8 @@ struct HelpSupportView: View {
     var body: some View {
         ProfileSubpage("Help & Support") {
             VStack(alignment: .leading, spacing: RvSpace.s) {
-                Eyebrow("SUPPORT", color: Rv.red)
-                Text("WE'VE GOT YOU.").rvStyle(RvType.displayM).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
+                Eyebrow("Support", color: Rv.red)
+                Text("We've got you.").rvStyle(RvType.displayM).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
                 Text("Trouble with a pass, an order or your account? Email the crew or check the common questions below.")
                     .rvStyle(RvType.body).foregroundStyle(Rv.textMuted).fixedSize(horizontal: false, vertical: true)
             }
@@ -39,7 +39,7 @@ struct HelpSupportView: View {
                     ProfileMenuDivider(inset: false)
                     expandable("Privacy Policy", Self.privacyText)
                 }
-                Text("RAVERS.IN · v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") · MADE FOR THE NIGHT")
+                Text("RAVERS.IN · v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") · Made for the night")
                     .rvStyle(RvType.monoS).foregroundStyle(Rv.textDim).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).padding(.top, RvSpace.s)
             }

@@ -19,7 +19,7 @@ struct PrimaryButton: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 60)
-                .glassEffect(RvGlass.primary, in: Capsule())
+                .rvRedFill(in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(RvGlassPressStyle())
@@ -29,7 +29,7 @@ struct PrimaryButton: View {
 #Preview {
     ZStack {
         Color.rvBackground.ignoresSafeArea()
-        PrimaryButton(title: "SEND CODE") {}
+        PrimaryButton(title: "Send code") {}
             .padding()
     }
 }

@@ -173,11 +173,11 @@ struct StorePartnerTag: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(Rv.red).frame(width: 6, height: 6)
-            Text("PARTNER KEY").rvStyle(RvType.monoS).foregroundStyle(Rv.text)
+            Text("Partner key").rvStyle(RvType.monoS).foregroundStyle(Rv.text)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(Capsule().fill(.black.opacity(0.55)))
-        .overlay(Capsule().stroke(Rv.red.opacity(0.6)))
+        .overlay(Capsule().stroke(Rv.hairline14))
         .accessibilityElement(children: .combine)
     }
 }
@@ -192,7 +192,7 @@ struct StoreSelectChip: View {
             Text(text).rvStyle(RvType.label).foregroundStyle(selected ? Rv.onRed : Rv.text).lineLimit(1)
                 .padding(.horizontal, 16)
                 .frame(minWidth: 56, minHeight: RvSpace.touch)
-                .glassEffect(selected ? RvGlass.primary : RvGlass.standard, in: Capsule())
+                .rvSelectSurface(selected, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(RvGlassPressStyle())

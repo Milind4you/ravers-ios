@@ -146,16 +146,20 @@ final class WalletStore {
 
     // MARK: - Loading tokens
 
-    /// Loads tokens through Cashfree. Nil when credited, else the message.
-    func load(amount: Int, phone: String?) async -> String? {
+    enum LoadResult: Equatable { case loaded, phoneRequired, message(String) }
+
+    /// Loads tokens through Cashfree. Refused while an earlier load is unsettled, since it could charge twice.
+    func load(amount: Int, phone: String?) async -> LoadResult {
+        guard !PendingPayments.shared.hasPendingTopup else { return .message(CheckoutCopy.topupStillProcessing) }
         do {
             switch try await GatewayCheckout.payTopup(amount: amount, phone: phone) {
-            case .paid: await refresh(); return nil
-            case .pending: await refresh(); return "Your last load is still processing. We'll update it shortly."
-            case .failed(let m): return m
+            case .paid: await refresh(); return .loaded
+            case .pending: await refresh(); return .message(CheckoutCopy.paymentProcessing)
+            case .phoneRequired: return .phoneRequired
+            case .failed(let m): return .message(m)
             }
         } catch {
-            return (error as? LocalizedError)?.errorDescription ?? "Couldn't load tokens. You have not been charged."
+            return .message((error as? LocalizedError)?.errorDescription ?? "Couldn't load tokens. You have not been charged.")
         }
     }
 

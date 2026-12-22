@@ -130,12 +130,12 @@ struct AgeGateView: View {
         case .checking, .adult:
             RvLoader().frame(maxWidth: .infinity, minHeight: 200)
         case .error:
-            AuthStepHeader(eyebrow: "CONNECTION", title: "SIGNAL\nLOST",
+            AuthStepHeader(eyebrow: "Connection", title: "Signal\nlost",
                            subtitle: "We couldn't check your account. Connect to the internet and try again.")
-            RvButton("TRY AGAIN", symbol: "arrow.clockwise") { Task { await store.refresh() } }
+            RvButton("Try again", symbol: "arrow.clockwise") { Task { await store.refresh() } }
             RvButton("Sign out", variant: .ghost, height: 48, action: onSignOut)
         case .underage:
-            AuthStepHeader(eyebrow: "18+ ONLY", title: "SEE YOU\nSOON",
+            AuthStepHeader(eyebrow: "18+ only", title: "See you\nsoon",
                            subtitle: "RAVERS.IN is only for adults aged 18 and over. Your account can't be used until then.")
             RvButton("Sign out", variant: .secondary, height: 48, action: onSignOut)
         case .needed:
@@ -156,10 +156,10 @@ private struct AgeBirthDateForm: View {
     private var complete: Bool { !day.isEmpty && !month.isEmpty && year.count == 4 }
 
     var body: some View {
-        AuthStepHeader(eyebrow: "18+ ONLY", title: "WHEN WERE\nYOU BORN?",
+        AuthStepHeader(eyebrow: "18+ only", title: "When were\nyou born?",
                        subtitle: "RAVERS.IN is for adults aged 18 and over. Your date of birth is saved once, can't be changed, and only your age is shown to matches.")
         VStack(alignment: .leading, spacing: RvSpace.s) {
-            Eyebrow("DATE OF BIRTH", color: Rv.textMuted)
+            Text("Date of birth").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
             // Android weights 1 : 1 : 1.6.
             GeometryReader { geo in
                 let unit = max(0, geo.size.width - RvSpace.s * 2) / 3.6
@@ -172,7 +172,7 @@ private struct AgeBirthDateForm: View {
             .frame(height: 56)
             AuthErrorText(message: store.errorMessage)
         }
-        RvButton("CONTINUE", enabled: complete, loading: store.isSubmitting) {
+        RvButton("Continue", enabled: complete, loading: store.isSubmitting) {
             Task { await store.submit(day: day, month: month, year: year) }
         }
         Text("Signed in with the wrong account?")

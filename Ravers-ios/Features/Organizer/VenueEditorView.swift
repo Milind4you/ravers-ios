@@ -50,7 +50,7 @@ private struct BuiltInRoomCard: View {
                      + "Start from it to change the room and its zones.")
                     .rvStyle(RvType.body).foregroundStyle(Rv.textMuted)
                 if enabled {
-                    RvButton("START FROM THE STANDARD WAREHOUSE ROOM", variant: .secondary, height: 48, action: onStart)
+                    RvButton("Start from the standard warehouse room", variant: .secondary, height: 48, action: onStart)
                         .minimumScaleFactor(0.7)
                 }
             }
@@ -85,7 +85,7 @@ private struct RoomSizeCard: View {
                                  hint: "\(venueMetres(dr.lowerBound)) to \(venueMetres(dr.upperBound))")
                     }
                     if enabled {
-                        RvButton("RESIZE ROOM", variant: .secondary, enabled: valid && (w != plan.width || d != plan.depth), height: 44) {
+                        RvButton("Resize room", variant: .secondary, enabled: valid && (w != plan.width || d != plan.depth), height: 44) {
                             if valid { draft.editPlan { resizeRoom($0, width: w, depth: d) } }
                             seed()
                         }
@@ -101,7 +101,7 @@ private struct RoomSizeCard: View {
             .onChange(of: plan.width) { seed() }
             .onChange(of: plan.depth) { seed() }
             .alert("Use the built-in room?", isPresented: $confirm) {
-                Button("USE BUILT-IN ROOM", role: .destructive) { refusal = draft.useBuiltInRoom() }
+                Button("Use built-in room", role: .destructive) { refusal = draft.useBuiltInRoom() }
                 Button("Keep this room", role: .cancel) {}
             } message: {
                 Text("This party's own room and zones are discarded.")
@@ -157,7 +157,7 @@ private struct PlanEditor: View {
                 }
                 .scrollIndicators(.hidden)
                 if enabled && plan.zones.count < VenueRules.maxZones {
-                    RvButton("ADD ZONE", variant: .ghost, symbol: "plus", height: 44) {
+                    RvButton("Add zone", variant: .ghost, symbol: "plus", height: 44) {
                         if let id = draft.addVenueZone() {
                             selectedID = id
                             sheet = ZoneRef(id: id)
@@ -230,7 +230,7 @@ private struct ZoneSheet: View {
                         Spacer(minLength: 0)
                         CircleIconButton("xmark", label: "Close", size: 32, iconSize: 14, action: onClose)
                     }
-                    OrgField(label: "Name", text: text(\.name), placeholder: "MAIN FLOOR", capitalization: .characters,
+                    OrgField(label: "Name", text: text(\.name), placeholder: "Main floor", capitalization: .characters,
                              enabled: enabled, error: err("venue_plan.zones.name"))
                     Eyebrow("Colour")
                     HStack(spacing: RvSpace.xs) {
@@ -273,7 +273,7 @@ private struct ZoneSheet: View {
                     if let e = err("venue_plan.zones.area") { errorText(e) }
                     if enabled {
                         if let refusal { errorText(refusal) }
-                        RvButton("REMOVE ZONE", variant: .destructive, symbol: "trash", height: 44) {
+                        RvButton("Remove zone", variant: .destructive, symbol: "trash", height: 44) {
                             refusal = draft.removeVenueZone(zoneID)
                             if refusal == nil { onRemoved() }
                         }
@@ -482,7 +482,7 @@ private struct ZoneMap: View {
         ctx.fill(Path(st), with: .color(Color(hex: 0x1B1B22)))
         var lip = Path(); lip.move(to: CGPoint(x: st.minX, y: st.maxY)); lip.addLine(to: CGPoint(x: st.maxX, y: st.maxY))
         ctx.stroke(lip, with: .color(Rv.red), lineWidth: 2)
-        label(&ctx, "STAGE", st, Rv.textMuted, centred: true)
+        label(&ctx, "Stage", st, Rv.textMuted, centred: true)
 
         for l in plan.landmarks {
             let c = CGPoint(x: g.x(l.x), y: g.z(l.z))

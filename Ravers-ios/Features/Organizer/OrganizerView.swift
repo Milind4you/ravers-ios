@@ -39,7 +39,7 @@ private struct OrganizerScaffold<Content: View>: View {
                     LazyVStack(alignment: .leading, spacing: RvSpace.l) {
                         // A failed poll keeps the last totals on screen, marked as stale.
                         if let error = store.error {
-                            RvBanner(message: "Couldn't refresh. Showing the last totals. \(error)", actionTitle: "RETRY") {
+                            RvBanner(message: "Couldn't refresh. Showing the last totals. \(error)", actionTitle: "Retry") {
                                 Task { await store.refresh() }
                             }
                         }
@@ -111,6 +111,7 @@ struct OrganizerView: View {
         }
         if store.role == .superAdmin {
             PartyPassesSection()
+            HiddenPostsSection()
             grandTotal
         }
         if store.parties.isEmpty {
@@ -145,7 +146,7 @@ struct OrganizerView: View {
     @ViewBuilder private var partyPages: some View {
         SectionHeader("Party pages")
         if store.canCreateParty {
-            RvButton("CREATE PARTY", symbol: "plus", height: 48) { editing = EditTarget(id: UUID().uuidString, isNew: true) }
+            RvButton("Create party", symbol: "plus", height: 48) { editing = EditTarget(id: UUID().uuidString, isNew: true) }
         }
         if let error = editor.listError { RvBanner(message: "Couldn't load the party pages. \(error)") }
         if editor.pages.isEmpty && editor.listError == nil && !editor.loadedOnce {
@@ -186,7 +187,7 @@ private struct PartyPassesSection: View {
             OrgField(label: "Organizer email", text: $email, placeholder: "name@example.com", keyboard: .emailAddress,
                      enabled: !busy, hint: "They need a RAVERS account with this email.")
                 .onChange(of: email) { _, _ in message = nil }
-            RvButton("ALLOW ONE PARTY", enabled: !email.trimmingCharacters(in: .whitespaces).isEmpty,
+            RvButton("Allow one party", enabled: !email.trimmingCharacters(in: .whitespaces).isEmpty,
                      loading: busy, symbol: "ticket", height: 48) { setPass(email, enabled: true) }
             if let message {
                 Text(message).rvStyle(RvType.bodyS).foregroundStyle(messageIsError ? Rv.redText : Rv.success)
@@ -335,7 +336,7 @@ struct OrganizerPartyView: View {
         }
         .orgConfirmDialog(removing != nil, title: "Remove payment receiver?",
                           message: removing.map { "\($0.label) will no longer be able to take payments at \(party?.name ?? "this party")." },
-                          confirmTitle: "REMOVE", loading: busy,
+                          confirmTitle: "Remove", loading: busy,
                           onConfirm: {
                               guard let address = removing?.email, !address.isEmpty else { removing = nil; return }
                               setAdmin(address, add: false) { removing = nil }
@@ -349,17 +350,17 @@ struct OrganizerPartyView: View {
             Text(party.name).rvStyle(RvType.displayM).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
             if party.status != "open" { RvChip(party.status).padding(.top, RvSpace.xs) }
         }
-        RvButton("CHECK IN GUESTS", symbol: "person.badge.plus") { checkingIn = true }
+        RvButton("Check in guests", symbol: "person.badge.plus") { checkingIn = true }
         if wallet.isEnabled {
             VStack(alignment: .leading, spacing: RvSpace.s) {
-                RvButton("TAKE PAYMENT", variant: .secondary, enabled: party.status == "open", symbol: "qrcode") { takingPayment = true }
+                RvButton("Take payment", variant: .secondary, enabled: party.status == "open", symbol: "qrcode") { takingPayment = true }
                 if party.status != "open" {
                     Text("This party isn't taking payments.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
                 }
             }
         }
         if editor.rows[party.eventRef] != nil {
-            RvButton("EDIT PARTY PAGE", symbol: "pencil", height: 48) { editingPage = true }
+            RvButton("Edit party page", symbol: "pencil", height: 48) { editingPage = true }
         }
         RvCard {
             Eyebrow("Party total")
@@ -409,7 +410,7 @@ struct OrganizerPartyView: View {
                          hint: full ? "This party has \(OrganizerStore.maxReceivers) payment receivers, the most allowed. Remove one to add someone else."
                                     : "They need a RAVERS account with this email.")
                     .onChange(of: email) { _, _ in message = nil }
-                RvButton("ADD RECEIVER", enabled: !full && !email.trimmingCharacters(in: .whitespaces).isEmpty,
+                RvButton("Add receiver", enabled: !full && !email.trimmingCharacters(in: .whitespaces).isEmpty,
                          loading: busy && removing == nil, symbol: "person.badge.plus", height: 48) {
                     setAdmin(email, add: true)
                 }
@@ -458,7 +459,7 @@ private struct AdminRow: View {
                 VStack(alignment: .leading, spacing: RvSpace.xxs) {
                     HStack(spacing: RvSpace.s) {
                         Text(admin.label).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
-                        if you { RvChip("You", background: Rv.red.opacity(0.18)) }
+                        if you { RvChip("You") }
                         if organizer { RvChip("Organizer", color: Rv.textMuted) }
                         if former { RvChip("Former", color: Rv.textMuted) }
                     }

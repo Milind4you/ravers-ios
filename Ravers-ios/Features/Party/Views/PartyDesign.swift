@@ -54,12 +54,12 @@ struct PartyHero<Trailing: View>: View {
                     trailing
                 }
                 Spacer()
-                Text("PARTIES")
+                Text("Parties")
                     .font(.brand(size: 40, weight: .black))
                     .foregroundStyle(LinearGradient(colors: [.white, Color(red: 0.79, green: 0.78, blue: 0.75)],
                                                     startPoint: .top, endPoint: .bottom))
                     .accessibilityAddTraits(.isHeader)
-                Text("FIND  •  BOOK  •  RAVE")
+                Text("Find  •  book  •  rave")
                     .font(.brand(size: 13, weight: .semibold)).tracking(4)
                     .foregroundStyle(Color.rvTextMuted)
                     .padding(.top, 4)
@@ -84,30 +84,26 @@ private func genreSymbol(_ genre: String) -> String {
     }
 }
 
-/// Genre pill with its icon; the selected one is a glowing red gradient, the rest Liquid Glass.
+/// Genre filter chip (2b): dark pill with a 14% ring; selected, a deep red fill with a red ring. 36 tall, 48 touch.
 struct GenreChip: View {
     let genre: String
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Label(genre, systemImage: genreSymbol(genre))
-                .font(.brand(size: 14, weight: .semibold))
-                .foregroundStyle(selected ? .white : Color.rvText)
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .background {
-                    if selected {
-                        Capsule().fill(LinearGradient(colors: [Color(red: 1, green: 0.16, blue: 0.24), .rvRedDeep],
-                                                      startPoint: .top, endPoint: .bottom))
-                            .shadow(color: .rvRed.opacity(0.55), radius: 10)
-                    }
-                }
-                .glassEffect(selected ? .identity : .regular, in: Capsule())
+        Button {
+            UISelectionFeedbackGenerator().selectionChanged()
+            action()
+        } label: {
+            Text(genre).rvStyle(selected ? RvType.labelStrong : RvType.label).foregroundStyle(Rv.text).lineLimit(1)
+                .padding(.horizontal, 16).frame(height: 36)
+                .background(Capsule().fill(selected ? Rv.red.opacity(0.22) : Rv.surface1))
+                .overlay(Capsule().strokeBorder(selected ? Rv.red.opacity(0.85) : Rv.hairline14, lineWidth: 1))
+                .frame(minHeight: RvSpace.touch)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: selected)
+        .buttonStyle(RvPressStyle(scale: 0.96))
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 }
 
@@ -117,7 +113,7 @@ enum PartyWhen: String, CaseIterable, Identifiable {
     case today, tomorrow, weekend
     var id: String { rawValue }
     var label: String { switch self { case .today: "Today"; case .tomorrow: "Tomorrow"; case .weekend: "This weekend" } }
-    var lines: String { switch self { case .today: "TODAY"; case .tomorrow: "TOMORROW"; case .weekend: "THIS\nWEEKEND" } }
+    var lines: String { switch self { case .today: "Today"; case .tomorrow: "Tomorrow"; case .weekend: "This\nweekend" } }
     var symbol: String { switch self { case .today: "calendar.badge.clock"; case .tomorrow: "calendar"; case .weekend: "bolt" } }
 
     /// Days covered, in the phone's calendar. The weekend is Fri–Sun; from Friday on it starts today.
@@ -166,7 +162,7 @@ struct WhenTiles: View {
                                 RoundedRectangle(cornerRadius: 18).stroke(Color.rvRed.opacity(0.8))
                             }
                         }
-                        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18))
+                        .rvFlatGlass(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Show parties \(w.label.lowercased())")
@@ -180,132 +176,93 @@ struct WhenTiles: View {
 
 // MARK: - Party card
 
-/// Full-width party card: poster on the left fading into the details, red "Starts at" pill.
+/// Full-bleed poster card (Android RvPartyCard, 2b): the photo fills the card, a dark fade at the bottom
+/// carries the Display M title, the venue and "genre · DJs"; date pill top left, save top right, and the
+/// price (GST included) as a red "₹1,061 →" pill bottom right.
 struct PartyRowCard: View {
     let event: Event
     let isSaved: Bool
     var social: PartyCardSocial? = nil
+    var showCity = true
     let onSave: () -> Void
 
-    private static let badge: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "EEE d MMM"
-        return f
-    }()
-
-    /// Passes still on sale (no count from the server = on sale).
-    private var available: [Pass] { event.passes.filter { ($0.remaining ?? 1) > 0 } }
-    /// Only when every pass is known to have none left.
-    private var soldOut: Bool { !event.passes.isEmpty && available.isEmpty }
-    /// Seats left across all passes, when the server reported every pass.
-    private var seatsLeft: Int? {
-        let counts = event.passes.compactMap(\.remaining)
-        guard !event.passes.isEmpty, counts.count == event.passes.count else { return nil }
-        return counts.reduce(0, +)
+    private var title: String { Fmt.displayName(event.name) }
+    private var details: String? {
+        let artists = event.lineup.map { $0.artist.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.uniqued()
+        let parts = [event.genres.first { !$0.isEmpty } ?? "", artists.prefix(2).joined(separator: " · ")].filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
-    private var pillText: String {
-        if soldOut { return "Sold out" }
-        if let low = available.map(\.price).min() { return low > 0 ? "Starts at ₹\(low.formatted())" : "Free entry" }
-        return event.fromPrice > 0 ? "Starts at ₹\(event.fromPrice.formatted())" : "View party"
+    /// "Venue · City", without repeating a city the venue already names.
+    private var venueLine: String {
+        let city = event.city.trimmingCharacters(in: .whitespaces)
+        guard showCity, !city.isEmpty, !event.venue.localizedCaseInsensitiveContains(city) else { return event.venue }
+        return event.venue.isEmpty ? city : "\(event.venue) · \(city)"
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            main.frame(height: 176)
-            if let social { communityFooter(social) }
-        }
-        .background(LinearGradient(colors: [Color(red: 0.11, green: 0.106, blue: 0.125), Color(red: 0.055, green: 0.055, blue: 0.067)],
-                                   startPoint: .top, endPoint: .bottom))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24)
-            .stroke(LinearGradient(colors: [.white.opacity(0.1), .rvRed.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-        .accessibilityElement(children: .combine)
-    }
-
-    /// "N going · Join the discussion (M)", like the reference cards; tapping the card opens the party page.
-    private func communityFooter(_ social: PartyCardSocial) -> some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 5) {
-                Image(systemName: "person.2.fill").foregroundStyle(Color.rvRed)
-                Text("\(social.going) going").foregroundStyle(Color.rvTextMuted)
-            }
-            .font(.brand(size: 12, weight: .semibold))
-            Spacer(minLength: 6)
-            HStack(spacing: 6) {
-                Image(systemName: "bubble.left.and.bubble.right.fill").foregroundStyle(Color.rvRed)
-                Text(social.discussion == 0 ? "Start the discussion" : "Join the discussion")
-                    .foregroundStyle(Color.rvText).lineLimit(1)
-                Text("\(social.discussion)")
-                    .font(.brand(size: 12, weight: .bold, design: .monospaced))
-                    .foregroundStyle(Color.rvRed)
-                Image(systemName: "chevron.right").font(.brand(size: 11, weight: .bold)).foregroundStyle(Color.rvTextMuted)
-            }
-            .font(.brand(size: 12, weight: .semibold))
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 40)
-        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1) }
-        .transition(.opacity)
-    }
-
-    private var main: some View {
-        ZStack(alignment: .topTrailing) {
-            GeometryReader { geo in
-            HStack(spacing: 0) {
-                PartyPoster(imageName: event.imageName)
-                    .frame(width: geo.size.width * 0.46)
-                    .frame(maxHeight: .infinity)
-                    .clipped()
-                    .overlay(LinearGradient(stops: [.init(color: .clear, location: 0.6),
-                                                    .init(color: Color(red: 0.07, green: 0.07, blue: 0.08), location: 1)],
-                                            startPoint: .leading, endPoint: .trailing))
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("\(Self.badge.string(from: event.date).uppercased())  •  \(event.city.uppercased())")
-                        .font(.brand(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.rvTextMuted).lineLimit(1)
-                        .padding(.trailing, 30)
-                    Text(event.name.uppercased())
-                        .font(.brand(size: 22, weight: .black)).foregroundStyle(Color.rvText)
-                        .lineLimit(2).minimumScaleFactor(0.8)
-                    Label(event.venue, systemImage: "mappin")
-                        .font(.brand(size: 13)).foregroundStyle(Color.rvTextMuted).lineLimit(1)
-                    if !soldOut, let seatsLeft {
-                        Text("\(seatsLeft.formatted()) LEFT")
-                            .font(.brand(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(seatsLeft <= 20 ? Rv.warning : Color.rvTextMuted).lineLimit(1)
-                    }
-                    HStack(spacing: 8) {
-                        Text(pillText)
-                            .font(.brand(size: 14, weight: .bold)).lineLimit(1)
-                        if !soldOut { Image(systemName: "arrow.right").font(.brand(size: 13, weight: .bold)) }
-                    }
-                    .foregroundStyle(soldOut ? Color.rvTextMuted : .white)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background {
-                        if soldOut { Capsule().fill(Color.white.opacity(0.10)) }
-                        else {
-                            Capsule().fill(LinearGradient(colors: [Color(red: 1, green: 0.16, blue: 0.24), .rvRedDeep],
-                                                          startPoint: .leading, endPoint: .trailing))
-                        }
-                    }
-                    .shadow(color: .rvRed.opacity(soldOut ? 0 : 0.5), radius: 8)
-                    .padding(.top, 2)
+        let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
+        ZStack(alignment: .bottomLeading) {
+            Color.clear.overlay { PartyPoster(imageName: event.imageName) }.clipped()
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .clear, location: 0.45),
+                                   .init(color: .black.opacity(0.72), location: 0.78), .init(color: .black.opacity(0.92), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+            HStack(alignment: .bottom, spacing: RvSpace.m) {
+                VStack(alignment: .leading, spacing: RvSpace.xs) {
+                    Text(title).rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(2)
+                        .accessibilityAddTraits(.isHeader)
+                    meta("mappin.and.ellipse", venueLine)
+                    if let details { meta("music.note", details) }
                 }
-                .padding(.leading, 4).padding(.trailing, 12).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
+                if event.fromPrice > 0 {
+                    HStack(spacing: RvSpace.s) {
+                        Text(Fmt.rupees(PassGst.withGst(event.fromPrice))).rvStyle(RvType.price)
+                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, RvSpace.l).frame(minHeight: 44)
+                    .background(Capsule().fill(Rv.red))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("From \(Fmt.rupees(PassGst.withGst(event.fromPrice)))")
+                }
             }
+            .padding(RvSpace.l)
+        }
+        .frame(maxWidth: .infinity, minHeight: 196 + 124)
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 6) {
+                Image(systemName: "calendar").font(.system(size: 13))
+                Text(Fmt.partyDate(event.date)).rvStyle(RvType.labelStrong).lineLimit(1)
             }
+            .foregroundStyle(Rv.text)
+            .padding(.horizontal, RvSpace.m).frame(minHeight: 32)
+            .background(Capsule().fill(.black.opacity(0.6)))
+            .overlay(Capsule().strokeBorder(Rv.hairline14, lineWidth: 1))
+            .padding(RvSpace.m)
+        }
+        .overlay(alignment: .topTrailing) {
             Button(action: onSave) {
                 Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                    .font(.brand(size: 15, weight: .semibold))
-                    .foregroundStyle(isSaved ? Color.rvRed : Color.rvText)
-                    .frame(width: 36, height: 36)
-                    .glassEffect(.regular.interactive(), in: Circle())
+                    .font(.system(size: 17, weight: .medium)).foregroundStyle(Rv.text)
+                    .frame(width: 40, height: 40).background(Circle().fill(.black.opacity(0.45)))
+                    .frame(width: 48, height: 48).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .padding(6)
-            .accessibilityLabel(isSaved ? "Remove \(event.name) from saved" : "Save \(event.name)")
+            .buttonStyle(RvPressStyle(scale: 0.94))
+            .padding(RvSpace.xs)
+            .accessibilityLabel(isSaved ? "Remove \(title) from saved" : "Save \(title)")
         }
+        .background(Rv.surface)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Rv.hairline12, lineWidth: 1))
+        .contentShape(shape)
+    }
+
+    private func meta(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol).font(.system(size: 13))
+            Text(text).rvStyle(RvType.label).lineLimit(1)
+        }
+        .foregroundStyle(Rv.textMuted)
     }
 }
 

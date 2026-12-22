@@ -2,9 +2,9 @@
 //  CommunityHubView.swift
 //  Raverse-ios
 //
-//  The Community hub, opened from the top-right of Partner: a rotating hero, the feature grid (Live Connect,
-//  Extra Tickets, Buzz Feed, Carpools, Find My Crew, Travel Together, Lost & Found, Leaderboard, Recommend),
-//  your groups with their latest message, and a share card. Everything below the hero is live data.
+//  Partner's Community tab, Android and iOS features combined: the party you're going to, Offline Groups,
+//  the feature tiles (Live Connect, Extra Tickets, Buzz Feed, Carpools, Find My Crew, Travel Together,
+//  Lost & Found, Leaderboard), your groups, the party's board, the share card and the sign-off.
 //
 
 import SwiftUI
@@ -21,50 +21,55 @@ enum CommunityRoute: Hashable {
 }
 
 struct CommunityHubView: View {
-    /// Live Connect goes back to Partner's swipe deck.
+    /// Live Connect goes back to Partner's swipe deck (and its Nearby list).
     var onLiveConnect: (() -> Void)?
+    /// Opens Offline Groups; the row shows only when this is set.
+    var onOfflineGroups: (() -> Void)?
+    /// Shown inside Partner's Community segment: no header of its own (Partner's sits above it).
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(VaultStore.self) private var vault
     @AppStorage("party.city") private var savedCity = ""
     @State private var showCityPicker = false
     @State private var groups = CommunityList<MyGroup>()
+    @State private var posts = CommunityList<CommunityPost>()
     @State private var live = CommunityLive()
-    @State private var slide = 0
-    @State private var paused = false
+    @State private var pickedPartyID: String?
+    @State private var choosingParty = false
+    @State private var topic: PostCategory = .all
+    @State private var composing = false
+    @State private var moderation = PostModeration()
     /// The open feature. State-driven pushes only: mixing NavigationLink(value:) with a view pushed by
     /// NavigationLink { } made SwiftUI slide the new screen under the hub.
     @State private var route: CommunityRoute?
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var parties: UpcomingParties { UpcomingParties.shared }
 
     private var city: String? { savedCity.isEmpty ? nil : savedCity }
 
-    private struct Slide { let eyebrow: String; let title: String; let message: String; let image: String }
-    private let slides: [Slide] = [
-        Slide(eyebrow: "Community hub", title: "Your space.\nYour people.", message: "Connect, share and experience the night together.", image: "party-2"),
-        Slide(eyebrow: "Carpools", title: "Share rides.\nSplit the cost.", message: "Find ravers heading to the same party.", image: "party-1"),
-        Slide(eyebrow: "Extra tickets", title: "Can't make it?\nPass it on.", message: "Sell or find spare tickets from the community.", image: "party-3"),
-        Slide(eyebrow: "Find my crew", title: "Never rave\nalone.", message: "Start a group for a party or join an open one.", image: "bg-img"),
-    ]
-
+    /// The party this Community is about: your pick, else one you hold a pass for, else the first in your city.
+    private var party: Event? {
+        let list = parties.events
+        if let id = pickedPartyID, let e = list.first(where: { $0.id == id }) { return e }
+        if let held = list.first(where: { vault.ticket(for: $0.id)?.isActive == true }) { return held }
+        if let city, let here = list.first(where: { CityCatalog.matches($0.city, city) }) { return here }
+        return list.first
+    }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: RvSpace.xl) {
-                CommunityHeader("Community", city: city ?? "All cities", onCity: { showCityPicker = true }, onBack: { dismiss() })
-                hero
-                VStack(alignment: .leading, spacing: RvSpace.m) {
-                    Text("Community features").rvStyle(RvType.titleL).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: RvSpace.m), count: 3), spacing: RvSpace.m) {
-                        ForEach(CommunityFeature.all) { f in
-                            CommunityFeatureTile(feature: f, onRoute: { route = $0 },
-                                                 onLiveConnect: { if let onLiveConnect { onLiveConnect() } else { dismiss() } })
-                        }
-                    }
+                if !embedded {
+                    CommunityHeader("Community", city: city ?? "All cities", onCity: { showCityPicker = true }, onBack: { dismiss() })
                 }
+                promise
+                if let onOfflineGroups { SquadsEntryCard(action: onOfflineGroups) }
+                features
                 myGroups
-                shareCard
-                footer
+                board
+                RvShareCard()
+                RvSignOff()
             }
-            .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.xxxl)
+            .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.s)
             .frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
         .background(Rv.background.ignoresSafeArea())
@@ -73,66 +78,69 @@ struct CommunityHubView: View {
         .fullScreenCover(isPresented: $showCityPicker) {
             CityPickerView(current: city, partyCounts: [:]) { picked in savedCity = picked ?? "" }
         }
-        .task {
-            await groups.load { try await CommunityService.myGroups() }
-            live.start("hub", tables: [.init(name: "community_groups"), .init(name: "community_group_messages")]) {
-                await groups.load { try await CommunityService.myGroups() }
+        .sheet(isPresented: $choosingParty) {
+            CommunityPartySheet(events: parties.events, selected: party?.id,
+                                held: { vault.ticket(for: $0)?.isActive == true }) { pickedPartyID = $0.id }
+        }
+        .sheet(isPresented: $composing) {
+            if let party {
+                PostComposer(kind: .discussion, partyID: party.id, city: party.city,
+                             categories: PostCategory.allCases.filter { $0 != .all }) {
+                    Task { await loadBoard() }
+                }
             }
         }
+        .postModeration(moderation, party: party?.id) { PostActions.remove($0, from: posts) }
+        .refreshable { await parties.load(); await loadBoard() }
+        .task {
+            await parties.load()
+            await groups.load { try await CommunityService.myGroups() }
+            live.start("hub", tables: [.init(name: "community_groups"), .init(name: "community_group_messages"),
+                                       .init(name: "community_posts")]) {
+                await groups.load { try await CommunityService.myGroups() }
+                await loadBoard()
+            }
+        }
+        .task(id: "\(party?.id ?? "-")|\(topic.rawValue)") { await loadBoard() }
         .onDisappear { live.stop() }
-        .task(id: paused) {
-            guard !paused, !reduced else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
-                withAnimation(.easeInOut(duration: 0.5)) { slide = (slide + 1) % slides.count }
+    }
+
+    private func loadBoard() async {
+        guard let id = party?.id else { return }
+        await posts.load { try await CommunityService.feed(kind: "discussion", party: id, category: topic) }
+    }
+
+    // MARK: Party promise (Android CommunityPromise)
+
+    private var promise: some View {
+        RvCard(padding: RvSpace.cardHero) {
+            Eyebrow("Your party's Community")
+            Text("Meet your crew before the night.").rvStyle(RvType.title).foregroundStyle(Rv.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader).padding(.top, RvSpace.m)
+            if let party {
+                VStack(alignment: .leading, spacing: RvSpace.s) {
+                    RvContextLine(line: ContextLine(text: "\(Fmt.titleCase(party.name)) · \(Fmt.partyDate(party.date))",
+                                                    clickLabel: "Choose a party", onClick: { choosingParty = true }))
+                    if vault.ticket(for: party.id)?.isActive == true { RvTag("Your pass", status: true) }
+                }
+                .padding(.top, RvSpace.m)
+            } else {
+                Text("No upcoming parties yet. Community opens for a party once it is listed.")
+                    .rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.m)
             }
         }
     }
 
-    // MARK: Hero
+    // MARK: Feature tiles
 
-    private var hero: some View {
-        let s = slides[slide]
-        return ZStack(alignment: .bottomLeading) {
-            Color.clear.frame(height: 230).frame(maxWidth: .infinity)
-                .overlay { Image(s.image).resizable().scaledToFill() }
-                .clipped()
-                .grayscale(1).overlay(Color.black.opacity(0.58))
-                .id(s.image).transition(.opacity)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: RvSpace.s) {
-                Text(s.eyebrow.uppercased()).rvStyle(RvType.eyebrow).tracking(3).foregroundStyle(Rv.redText)
-                Text(s.title).rvStyle(RvType.displayL).foregroundStyle(Rv.text).fixedSize(horizontal: false, vertical: true)
-                Text(s.message).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                HStack {
-                    Spacer()
-                    HStack(spacing: 5) {
-                        ForEach(slides.indices, id: \.self) { i in
-                            Capsule().fill(i == slide ? Rv.text : Rv.textDim.opacity(0.6))
-                                .frame(width: i == slide ? 20 : 6, height: 6)
-                        }
-                    }
-                    Spacer()
-                    Button { paused.toggle() } label: {
-                        Image(systemName: paused ? "play.fill" : "pause.fill").font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Rv.text).frame(width: 36, height: 36).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(paused ? "Play slides" : "Pause slides")
-                }
-                .padding(.top, RvSpace.xs)
+    private var features: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: RvSpace.m), count: 3), spacing: RvSpace.m) {
+            ForEach(CommunityFeature.all) { f in
+                CommunityFeatureTile(feature: f, party: party?.id, onRoute: { route = $0 },
+                                     onLiveConnect: { if let onLiveConnect { onLiveConnect() } else { dismiss() } })
             }
-            .padding(RvSpace.l)
         }
-        .frame(height: 230)
-        .clipShape(RoundedRectangle(cornerRadius: RvRadius.l, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: RvRadius.l, style: .continuous).stroke(Rv.hairline))
-        .gesture(DragGesture(minimumDistance: 20).onEnded { v in
-            withAnimation(.snappy) {
-                slide = (slide + (v.translation.width < 0 ? 1 : slides.count - 1)) % slides.count
-            }
-        })
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Groups
@@ -141,56 +149,106 @@ struct CommunityHubView: View {
         if !groups.items.isEmpty {
             VStack(alignment: .leading, spacing: RvSpace.m) {
                 SectionHeader("Your groups")
+                let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
                 VStack(spacing: 0) {
                     ForEach(Array(groups.items.prefix(6).enumerated()), id: \.element.id) { i, g in
-                        if i > 0 { RvDivider() }
+                        if i > 0 { Rectangle().fill(Rv.hairline8).frame(height: 1) }
                         Button { route = .group(g.id) } label: { GroupRow(group: g) }.buttonStyle(.plain)
                     }
                 }
-                .background(RoundedRectangle(cornerRadius: RvRadius.m).fill(Rv.surface0))
-                .overlay(RoundedRectangle(cornerRadius: RvRadius.m).stroke(Rv.hairline))
+                .padding(.vertical, RvSpace.xs)
+                .background(shape.fill(Rv.background))
+                .overlay(shape.strokeBorder(Rv.hairline12, lineWidth: 1))
             }
         }
     }
 
-    private var shareCard: some View {
-        RvCard(radius: RvRadius.l) {
-            HStack(spacing: RvSpace.s) {
-                Circle().fill(Rv.red).frame(width: 8, height: 8)
-                Text("RAVERS.IN").rvStyle(RvType.eyebrow).tracking(3).foregroundStyle(Rv.redText)
-            }
-            Spacer().frame(height: RvSpace.m)
-            Text("WE'RE GROWING. BE PART OF IT.").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
-            Text("Help build India's rave community.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-            RvDivider().padding(.vertical, RvSpace.l)
-            HStack(spacing: RvSpace.m) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Know someone who'd love this?").rvStyle(RvType.titleS).foregroundStyle(Rv.text)
-                    Text("Share with your people.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
+    // MARK: The board (Android "The board")
+
+    @ViewBuilder private var board: some View {
+        if let party {
+            VStack(alignment: .leading, spacing: RvSpace.m) {
+                SectionHeader("The board", action: "Post") { composing = true }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: RvSpace.s) {
+                        ForEach(PostCategory.allCases) { c in
+                            RvSelectChip(text: c.label, selected: topic == c) { topic = c }
+                        }
+                    }
                 }
-                Spacer(minLength: 0)
-                ShareLink(item: URL(string: "https://ravers.in")!, message: Text("Find parties, crews and rides on RAVERS.IN")) {
-                    Label("Share", systemImage: "square.and.arrow.up").rvStyle(RvType.button).foregroundStyle(.black)
-                        .padding(.horizontal, RvSpace.l).frame(minHeight: 44)
-                        .background(Capsule().fill(Rv.text))
+                .scrollClipDisabled()
+                if posts.items.isEmpty, posts.error == nil, posts.loaded {
+                    RvEmptyState(symbol: "bubble.left.and.bubble.right", title: topic == .all ? "Start the chat for this party" : "Nothing in \(topic.label) yet",
+                                 message: topic == .all
+                                    ? "Ask about the venue, pricing or meeting up. Everyone going to \(Fmt.titleCase(party.name)) can see it."
+                                    : "No posts in \(topic.label) yet. Ask the first question.",
+                                 actionTitle: "Write a post") { composing = true }
+                } else {
+                    CommunityListState(loaded: posts.loaded, isEmpty: posts.items.isEmpty, error: posts.error,
+                                       emptySymbol: "bubble.left.and.bubble.right", emptyTitle: "", emptyMessage: "",
+                                       actionTitle: "Write a post", onAction: { composing = true },
+                                       onRetry: { Task { await loadBoard() } })
+                    ForEach(posts.items) { post in
+                        PostCard(post: post, onLike: { PostActions.like(post, in: posts) },
+                                 onDelete: { PostActions.delete(post, in: posts) },
+                                 onReport: { PostActions.report(post.author, in: posts) },
+                                 onReportPost: { moderation.reporting = post },
+                                 onHide: moderation.isModerator ? { moderation.hide(post) { PostActions.remove(post, from: posts) } } : nil)
+                    }
                 }
             }
         }
     }
+}
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: RvSpace.s) {
-            Text("Find.\nConnect.\nRave.").font(.system(size: 54, weight: .black)).foregroundStyle(Rv.text.opacity(0.92))
-                .lineSpacing(-6)
-            HStack(spacing: 6) {
-                Text("Crafted for the")
-                Image(systemName: "heart.fill").foregroundStyle(Rv.red)
-                Text("of techno.")
+/// "Choose a party" sheet for the Community tab (Android PartyPickerSheet).
+private struct CommunityPartySheet: View {
+    let events: [Event]
+    let selected: String?
+    let held: (String) -> Bool
+    let onPick: (Event) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    if events.isEmpty {
+                        Text("No upcoming parties yet.").rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(RvSpace.gutter)
+                    }
+                    ForEach(events) { e in
+                        Button { onPick(e); dismiss() } label: {
+                            HStack(spacing: RvSpace.m) {
+                                PartyPoster(imageName: e.imageName).frame(width: 48, height: 48)
+                                    .clipShape(RoundedRectangle(cornerRadius: RvRadius.thumb))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(Fmt.titleCase(e.name)).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text).lineLimit(1)
+                                    Text("\(e.city) · \(Fmt.partyDate(e.date))").rvStyle(RvType.label)
+                                        .foregroundStyle(Rv.textMuted).lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                if held(e.id) { RvTag("Your pass", status: true) }
+                                if e.id == selected {
+                                    Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold)).foregroundStyle(Rv.text)
+                                }
+                            }
+                            .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.m)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(e.id == selected ? .isSelected : [])
+                    }
+                }
             }
-            .rvStyle(RvType.body).foregroundStyle(Rv.textDim)
+            .background(Rv.surface1.ignoresSafeArea())
+            .navigationTitle("Choose a party")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        .padding(.top, RvSpace.xl)
-        .accessibilityElement(children: .combine)
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Rv.surface1)
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -207,7 +265,6 @@ struct CommunityFeature: Identifiable {
         CommunityFeature(id: "travel", title: "Travel Together", symbol: "airplane.departure", route: .travel()),
         CommunityFeature(id: "lost", title: "Lost & Found", symbol: "magnifyingglass.circle.fill", route: .lostFound),
         CommunityFeature(id: "board", title: "Leaderboard", symbol: "trophy.fill", route: .leaderboard),
-        CommunityFeature(id: "share", title: "Recommend", symbol: "megaphone.fill", route: nil),
     ]
 }
 
@@ -216,39 +273,49 @@ struct CommunityTileLabel: View {
     let title: String
     let symbol: String
     var body: some View {
-        VStack(spacing: RvSpace.m) {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        VStack(spacing: RvSpace.s) {
             Image(systemName: symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(Rv.red)
-                .frame(height: 36)
-            Text(title).rvStyle(RvType.titleS).foregroundStyle(Rv.text).multilineTextAlignment(.center)
-                .lineLimit(2).minimumScaleFactor(0.8)
+                .frame(height: 44)
+            Text(title).rvStyle(RvType.labelStrong).foregroundStyle(Rv.text).multilineTextAlignment(.center)
+                .lineLimit(2).minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity, minHeight: 112)
-        .padding(.horizontal, RvSpace.xs)
-        .background(RoundedRectangle(cornerRadius: RvRadius.m, style: .continuous).fill(Rv.surface0))
-        .overlay(RoundedRectangle(cornerRadius: RvRadius.m, style: .continuous).stroke(Rv.border))
-        .contentShape(RoundedRectangle(cornerRadius: RvRadius.m))
+        .padding(RvSpace.s)
+        .background(shape.fill(Rv.surface1))
+        .overlay(shape.strokeBorder(Rv.hairline10, lineWidth: 1))
+        .contentShape(shape)
     }
 }
 
 struct CommunityFeatureTile: View {
     let feature: CommunityFeature
+    var party: String? = nil
     let onRoute: (CommunityRoute) -> Void
     let onLiveConnect: () -> Void
 
+    /// Party-scoped features open on the party chosen above.
+    private var target: CommunityRoute? {
+        switch feature.route {
+        case .tickets?: .tickets(party: party)
+        case .carpools?: .carpools(party: party)
+        case .travel?: .travel(party: party)
+        case .crews?: .crews(party: party)
+        default: feature.route
+        }
+    }
+
     var body: some View {
         let label = CommunityTileLabel(title: feature.title, symbol: feature.symbol)
-        if let target = feature.route {
+        if let target {
             Button { onRoute(target) } label: { label }
-                .buttonStyle(RvPressStyle())
-        } else if feature.id == "share" {
-            ShareLink(item: URL(string: "https://ravers.in")!,
-                      subject: Text("RAVERS.IN"),
-                      message: Text("Find parties, crews and rides on RAVERS.IN")) { label }
-                .buttonStyle(RvPressStyle())
+                .buttonStyle(RvPressStyle(scale: 0.96))
+                .accessibilityLabel("Open \(feature.title)")
         } else {
             Button(action: onLiveConnect) { label }
-                .buttonStyle(RvPressStyle())
-                .accessibilityHint("Opens the Partner deck")
+                .buttonStyle(RvPressStyle(scale: 0.96))
+                .accessibilityLabel(feature.title)
+                .accessibilityHint("Opens Swipe and the ravers nearby")
         }
     }
 }
@@ -257,16 +324,16 @@ struct GroupRow: View {
     let group: MyGroup
     var body: some View {
         HStack(spacing: RvSpace.m) {
-            Image(systemName: group.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Rv.red)
-                .frame(width: 40, height: 40).background(Circle().fill(Rv.redTint))
+            Image(systemName: group.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(Rv.text)
+                .frame(width: 40, height: 40).background(Circle().fill(Rv.surface3))
             VStack(alignment: .leading, spacing: 2) {
-                Text(group.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
+                Text(group.name).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text).lineLimit(1)
                 Text(group.lastMessage ?? group.partyName ?? "\(group.members) members")
-                    .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(1)
+                    .rvStyle(RvType.label).foregroundStyle(Rv.textMuted).lineLimit(1)
             }
             Spacer(minLength: 0)
             if let at = group.lastMessageAt {
-                Text(CommunityTime.ago(at)).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
+                Text(CommunityTime.ago(at)).rvStyle(RvType.caption).foregroundStyle(Rv.textDim)
             }
             Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Rv.textDim)
         }

@@ -27,7 +27,7 @@ struct EmailLoginView: View {
                         if let url = URL(string: "https://theravers.app/privacy") { openURL(url) }
                     } label: {
                         Text("You must be 18 or over. By continuing you agree to the RAVERS.IN Terms and Privacy Policy.")
-                            .rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
+                            .rvStyle(RvType.caption).foregroundStyle(Rv.textDim)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, RvSpace.s)
@@ -65,7 +65,7 @@ private struct AuthEmailStep: View {
     var body: some View {
         @Bindable var auth = auth
         VStack(alignment: .leading, spacing: RvSpace.xl) {
-            AuthStepHeader(eyebrow:"" , title: "WHAT'S YOUR\nEMAIL?",
+            AuthStepHeader(eyebrow: "", title: "What's Your\nEmail?",
                            subtitle: "We'll email you a six-digit code to sign in. No password needed.")
             VStack(alignment: .leading, spacing: RvSpace.s) {
                 AuthEmailField(text: $auth.emailAddress, enabled: !auth.isLoading, error: auth.errorMessage) {
@@ -73,7 +73,7 @@ private struct AuthEmailStep: View {
                 }
                 AuthErrorText(message: auth.errorMessage)
             }
-            RvButton("SEND CODE", enabled: auth.isEmailValid, loading: auth.isLoading, symbol: "envelope.fill") {
+            RvButton("Send code", enabled: auth.isEmailValid, loading: auth.isLoading, loadingTitle: "Sending…") {
                 Task { await auth.login() }
             }
         }
@@ -86,23 +86,23 @@ private struct AuthCodeStep: View {
     var body: some View {
         @Bindable var auth = auth
         VStack(alignment: .leading, spacing: RvSpace.xl) {
-            AuthStepHeader(eyebrow: "SIGN IN · 02/02", title: "CHECK YOUR\nEMAIL",
+            AuthStepHeader(eyebrow: "", title: "Check Your\nEmail",
                            subtitle: "Enter the six-digit code we sent to \(auth.pendingEmail ?? "your email").")
             VStack(alignment: .leading, spacing: RvSpace.s) {
-                Eyebrow("VERIFICATION CODE", color: Rv.textMuted)
+                Text("Verification code").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
                 OTPTextField(otp: $auth.otp, enabled: !auth.isLoading, isError: auth.errorMessage != nil) {
                     Task { await auth.verifyCode() }
                 }
                 AuthErrorText(message: auth.errorMessage)
             }
-            RvButton("VERIFY & CONTINUE", enabled: auth.isCodeValid, loading: auth.isLoading) {
+            RvButton("Verify and continue", enabled: auth.isCodeValid, loading: auth.isLoading, loadingTitle: "Verifying…") {
                 Task { await auth.verifyCode() }
             }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let seconds = auth.resendSecondsRemaining(at: ctx.date)
                 HStack {
                     TextAction(seconds > 0 ? "Resend code in \(seconds)s" : "Resend code",
-                               color: seconds > 0 ? Rv.textDim : Rv.red,
+                               color: seconds > 0 ? Rv.textDim : Rv.text,
                                enabled: seconds == 0 && !auth.isLoading) {
                         Task { await auth.resendCode() }
                     }
@@ -136,11 +136,11 @@ struct AuthStepHeader: View {
     let subtitle: String
     var body: some View {
         VStack(alignment: .leading, spacing: RvSpace.m) {
-            Eyebrow(eyebrow, color: Rv.red)
+            if !eyebrow.isEmpty { Eyebrow(eyebrow) }
             // Android sets these 44 on 44: tighter than the font's natural leading, so stack the lines.
             VStack(alignment: .leading, spacing: -10) {
                 ForEach(Array(title.split(separator: "\n").enumerated()), id: \.offset) { _, line in
-                    Text(line).rvStyle(RvType.displayXL).foregroundStyle(Rv.text)
+                    Text(Fmt.titleCase(String(line))).rvStyle(RvType.displayXL).foregroundStyle(Rv.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -161,8 +161,8 @@ struct AuthErrorText: View {
         if let message {
             HStack(alignment: .top, spacing: RvSpace.s) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14)).foregroundStyle(Rv.red).padding(.top, 2)
-                Text(message).rvStyle(RvType.bodyS).foregroundStyle(Rv.red)
+                    .font(.system(size: 14)).foregroundStyle(Rv.redText).padding(.top, 2)
+                Text(message).rvStyle(RvType.label).foregroundStyle(Rv.redText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,19 +180,19 @@ private struct AuthEmailField: View {
     let onGo: () -> Void
     @FocusState private var focused: Bool
 
-    private var stroke: Color { error != nil ? Rv.red : (focused ? Rv.borderStrong : Rv.border) }
+    private var stroke: Color { error != nil ? Rv.redText : (focused ? Rv.text : Rv.border) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: RvSpace.s) {
-            Eyebrow("EMAIL ADDRESS", color: Rv.textMuted)
+            Text("Email address").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
             HStack(spacing: RvSpace.m) {
                 Image(systemName: "envelope").font(.system(size: 17)).foregroundStyle(Rv.textDim)
                     .frame(width: 20).accessibilityHidden(true)
                 TextField("", text: $text,
-                          prompt: Text("you@gmail.com").font(RvFontFace.body(17, .regular)).foregroundStyle(Rv.textDim))
+                          prompt: Text(verbatim: "you@gmail.com").font(RvFontFace.body(17, .regular)).foregroundStyle(Rv.textDim))
                     .font(RvFontFace.body(17, .regular))
                     .foregroundStyle(Rv.text)
-                    .tint(Rv.red)
+                    .tint(Rv.text)
                     .keyboardType(.emailAddress)
                     .textContentType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -206,8 +206,8 @@ private struct AuthEmailField: View {
             }
             .padding(.horizontal, RvSpace.l)
             .frame(height: 60)
-            .background(RoundedRectangle(cornerRadius: RvRadius.s).fill(Rv.surface0.opacity(0.85)))
-            .overlay(RoundedRectangle(cornerRadius: RvRadius.s).stroke(stroke, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: RvRadius.control).fill(Rv.surface1))
+            .overlay(RoundedRectangle(cornerRadius: RvRadius.control).strokeBorder(stroke, lineWidth: focused || error != nil ? 2 : 1))
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             .animation(.easeOut(duration: 0.15), value: focused)

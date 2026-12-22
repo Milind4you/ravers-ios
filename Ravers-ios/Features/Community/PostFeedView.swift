@@ -16,6 +16,7 @@ struct PostFeedView: View {
     @State private var posts = CommunityList<CommunityPost>()
     @State private var live = CommunityLive()
     @State private var composing = false
+    @State private var moderation = PostModeration()
     @State private var showCityPicker = false
     @State private var lostFilter: String = "all"
 
@@ -57,7 +58,9 @@ struct PostFeedView: View {
                 ForEach(shown) { post in
                     PostCard(post: post, onLike: { PostActions.like(post, in: posts) },
                              onDelete: { PostActions.delete(post, in: posts) },
-                             onReport: { PostActions.report(post.author, in: posts) })
+                             onReport: { PostActions.report(post.author, in: posts) },
+                             onReportPost: { moderation.reporting = post },
+                             onHide: moderation.isModerator ? { moderation.hide(post) { PostActions.remove(post, from: posts) } } : nil)
                 }
             }
             .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.xxxl)
@@ -65,6 +68,7 @@ struct PostFeedView: View {
         }
         .background(Rv.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .postModeration(moderation, party: nil) { PostActions.remove($0, from: posts) }
         .refreshable { await reload() }
         .task(id: savedCity) {
             await reload()

@@ -56,7 +56,7 @@ struct OrganizerTakePaymentView: View {
             case .working:
                 VStack(spacing: RvSpace.l) {
                     RvLoader(barWidth: 5, height: 36)
-                    Text("CHECKING CODE…").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
+                    Text("Checking code…").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .done: resultView(ReceiveLook(result, hasQR: keptQR != nil))
@@ -132,7 +132,7 @@ struct OrganizerTakePaymentView: View {
                 .padding(.horizontal, RvSpace.gutter)
                 .padding(.bottom, RvSpace.s)
             }
-            RvButton(problem == nil ? "SCAN TO RECEIVE \(OrgTokens.label(amount))" : "SCAN TO RECEIVE",
+            RvButton(problem == nil ? "Scan to receive \(OrgTokens.label(amount))" : "Scan to receive",
                      enabled: problem == nil, symbol: "qrcode") { step = .scan }
                 .padding(RvSpace.gutter)
         }
@@ -150,7 +150,7 @@ struct OrganizerTakePaymentView: View {
             HStack {
                 CircleIconButton("xmark", label: "Close scanner", background: .black.opacity(0.45)) { step = .amount }
                 Spacer()
-                Text("RECEIVE \(OrgTokens.label(amount))").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
+                Text("Receive \(OrgTokens.label(amount))").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
             }
             .padding(RvSpace.gutter)
         }
@@ -173,11 +173,11 @@ struct OrganizerTakePaymentView: View {
             switch look {
             case .approved(let amount, let replay):
                 OrgTokenAmount(amount: amount, numberStyle: RvType.displayXL)
-                Text(replay ? "ALREADY RECEIVED ✓" : "RECEIVED").rvStyle(RvType.displayS).foregroundStyle(Rv.success)
+                Text(replay ? "Already received ✓" : "Received").rvStyle(RvType.displayS).foregroundStyle(Rv.success)
                 Text("Paid to RAVERS.IN").rvStyle(RvType.mono).foregroundStyle(Rv.textMuted)
             case .unconfirmed(let detail, _):
                 // The receipt may have committed: never "nothing was taken", never a new code first.
-                Text("NOT CONFIRMED").rvStyle(RvType.displayS).foregroundStyle(Rv.warning)
+                Text("Not confirmed").rvStyle(RvType.displayS).foregroundStyle(Rv.warning)
                 Text(detail).rvStyle(RvType.mono).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
                 if !wallet.receipts.isEmpty { RecentReceipts(receipts: Array(wallet.receipts.prefix(3))) }
             case .declined(let message):
@@ -188,21 +188,21 @@ struct OrganizerTakePaymentView: View {
             switch look {
             case .unconfirmed(_, let canRetry):
                 if canRetry {
-                    RvButton("RETRY", symbol: "arrow.clockwise") { if let qr = keptQR { submit(qr) } }
+                    RvButton("Retry", symbol: "arrow.clockwise") { if let qr = keptQR { submit(qr) } }
                 } else {
-                    RvButton("CHECK RECEIVED", symbol: "clock") {
+                    RvButton("Check received", symbol: "clock") {
                         reset()
                         Task { await wallet.loadReceipts() }
                     }
                 }
             case .declined:
-                RvButton("SCAN AGAIN", variant: .secondary, symbol: "qrcode") {
+                RvButton("Scan again", variant: .secondary, symbol: "qrcode") {
                     reset()
                     if !amountText.isEmpty { step = .scan }
                 }
             case .approved: EmptyView()
             }
-            RvButton("DONE", variant: approved ? .primary : .ghost) { if approved { backToParty() } else { reset() } }
+            RvButton("Done", variant: approved ? .primary : .ghost) { if approved { backToParty() } else { reset() } }
         }
         .padding(RvSpace.gutter)
         .accessibilityElement(children: .contain)

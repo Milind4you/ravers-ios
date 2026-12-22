@@ -39,16 +39,16 @@ struct ProductDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     heroImage
-                        .padding(.horizontal, RvSpace.s).padding(.top, RvSpace.xs)
+                        .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xs)
 
-                    VStack(alignment: .leading, spacing: RvSpace.xl) {
+                    VStack(alignment: .leading, spacing: RvSpace.section) {
                         titleBlock
                         if !sizes.isEmpty { sizeSection.id("sizes") }
                         if !specs.isEmpty { specSection }
                     }
-                    .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl)
+                    .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.l)
 
-                    if !related.isEmpty { runsWithItSection.padding(.top, RvSpace.xl) }
+                    if !related.isEmpty { runsWithItSection.padding(.top, RvSpace.section) }
                 }
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
@@ -65,7 +65,7 @@ struct ProductDetailView: View {
                 let saved = wishlist.contains(product)
                 CircleIconButton(saved ? "heart.fill" : "heart",
                                  label: saved ? "Remove \(product.name) from wishlist" : "Add \(product.name) to wishlist",
-                                 tint: saved ? Rv.red : Rv.text, background: .black.opacity(0.45)) {
+                                 tint: Rv.text, background: .black.opacity(0.6)) {
                     wishlist.toggle(product)
                 }
                 .sensoryFeedback(.selection, trigger: saved)
@@ -74,7 +74,7 @@ struct ProductDetailView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .overlay(alignment: .top) {
             if toastVisible {
-                StoreToast(message: "Added to Vault", actionTitle: "VIEW") {
+                StoreToast(message: "Added to your cart", actionTitle: "View") {
                     toastVisible = false
                     if let jumpToTab { jumpToTab(.vault(.holding)) } else { goToVault = true }
                 }
@@ -87,7 +87,7 @@ struct ProductDetailView: View {
         // The product page owns the bottom of the screen: its floating glass panel replaces the tab bar.
         .toolbar(.hidden, for: .tabBar)
         .navigationDestination(isPresented: $goToVault) { VaultView() }
-        .alert("Couldn't update Vault", isPresented: Binding(
+        .alert("Couldn't add to your cart", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
         )) { Button("OK", role: .cancel) { } } message: { Text(errorMessage ?? "") }
         .fullScreenCover(isPresented: $showCheckout) {
@@ -132,7 +132,7 @@ struct ProductDetailView: View {
                 try await vault.add(product, size: selectedSize)
             } catch {
                 errorMessage = error.localizedDescription.isEmpty
-                    ? "We couldn't add this to your Vault. Please try again." : error.localizedDescription
+                    ? "We couldn't add this to your cart. Please try again." : error.localizedDescription
             }
         }
     }
@@ -148,8 +148,8 @@ struct ProductDetailView: View {
             .aspectRatio(0.8, contentMode: .fit)
             .frame(maxWidth: .infinity)
             .background(Rv.surface)
-            .clipShape(RoundedRectangle(cornerRadius: RvRadius.m))
-            .overlay(RoundedRectangle(cornerRadius: RvRadius.m).stroke(Rv.hairline))
+            .clipShape(RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous).strokeBorder(Rv.hairline12, lineWidth: 1))
             .overlay(alignment: .bottomLeading) {
                 if product.isPartnerKey { StorePartnerTag().padding(RvSpace.m) }
             }
@@ -157,22 +157,22 @@ struct ProductDetailView: View {
 
     // MARK: - Title / price / description
 
+    /// Name in Display M as stored, the price once (struck compare price and "% off" when on sale), the description.
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: RvSpace.m) {
-            HStack(spacing: RvSpace.s) {
-                Eyebrow("// " + product.category, color: Rv.redText)
-                if let was = product.compareAtPrice, was > product.price {
-                    RvChip("\(100 - product.price * 100 / was)% off", background: Rv.redTint)
-                }
-            }
-            Text(product.name.uppercased()).rvStyle(RvType.displayL).foregroundStyle(Rv.text)
+        VStack(alignment: .leading, spacing: RvSpace.s) {
+            Text(Fmt.displayName(product.name)).rvStyle(RvType.displayM).foregroundStyle(Rv.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            PriceText(amount: product.price, compareAt: product.compareAtPrice,
-                      style: RvTextStyle(font: RvFontFace.body(22, .semibold).monospacedDigit(), size: 22, lineHeight: 26, tracking: 0))
+            HStack(spacing: RvSpace.s) {
+                RvPrice(amount: product.price, compareAt: product.compareAtPrice)
+                if let was = product.compareAtPrice, was > product.price, (was - product.price) * 100 / was > 0 {
+                    RvChip("\((was - product.price) * 100 / was)% off")
+                }
+            }
             if let description = product.description {
                 Text(description).rvStyle(RvType.body).foregroundStyle(Rv.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, RvSpace.xs)
             }
         }
     }
@@ -182,49 +182,38 @@ struct ProductDetailView: View {
     private var sizeSection: some View {
         VStack(alignment: .leading, spacing: RvSpace.m) {
             HStack {
-                SectionHeader("Size")
-                Text(selectedSize.map { "SELECTED · \($0)" } ?? "PICK ONE")
-                    .rvStyle(RvType.monoS).foregroundStyle(selectedSize == nil ? Rv.textDim : Rv.text)
+                Text("Size").rvStyle(RvType.title).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(selectedSize.map { "Size \($0)" } ?? (sizeMissing ? "Pick a size" : "Pick one"))
+                    .rvStyle(RvType.label)
+                    .foregroundStyle(sizeMissing ? Rv.redText : (selectedSize == nil ? Rv.textDim : Rv.textMuted))
             }
             HStack(spacing: RvSpace.s) {
                 ForEach(sizes, id: \.self) { size in
-                    StoreSelectChip(text: size, selected: selectedSize == size) {
+                    RvSelectChip(text: size, selected: selectedSize == size) {
                         selectedSize = size
                         sizeMissing = false
                     }
+                    .frame(minWidth: 56)
                 }
             }
             .offset(x: shake)
             .sensoryFeedback(.selection, trigger: selectedSize)
-            if sizeMissing && selectedSize == nil {
-                Text("Pick a size to add this to your Vault or order it.")
-                    .rvStyle(RvType.bodyS).foregroundStyle(Rv.redText)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                    .accessibilityAddTraits(.updatesFrequently)
-            }
         }
         .animation(.easeOut(duration: 0.2), value: sizeMissing)
     }
 
     // MARK: - Build specs
 
+    /// The build as plain list rows split by hairlines.
     private var specSection: some View {
-        VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader("Build")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: RvSpace.s), GridItem(.flexible(), spacing: RvSpace.s)],
-                      spacing: RvSpace.s) {
-                ForEach(Array(specs.enumerated()), id: \.offset) { i, spec in
-                    VStack(alignment: .leading, spacing: RvSpace.xs) {
-                        Text(String(format: "%02d", i + 1)).rvStyle(RvType.monoS).foregroundStyle(Rv.redText)
-                        Text(spec).rvStyle(RvType.bodyS).foregroundStyle(Rv.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 72 - 2 * RvSpace.m, alignment: .topLeading)
-                    .padding(RvSpace.m)
-                    .background(RoundedRectangle(cornerRadius: RvRadius.s).fill(Rv.surface))
-                    .overlay(RoundedRectangle(cornerRadius: RvRadius.s).stroke(Rv.hairline))
-                    .accessibilityElement(children: .combine)
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Build").rvStyle(RvType.title).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
+                .padding(.bottom, RvSpace.xs)
+            ForEach(Array(specs.enumerated()), id: \.offset) { i, spec in
+                Text(spec).rvStyle(RvType.body).foregroundStyle(Rv.text)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                if i < specs.count - 1 { Rectangle().fill(Rv.hairline8).frame(height: 1) }
             }
         }
     }
@@ -233,7 +222,8 @@ struct ProductDetailView: View {
 
     private var runsWithItSection: some View {
         VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader("Runs with it").padding(.horizontal, RvSpace.gutter)
+            Text("Runs with it").rvStyle(RvType.title).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, RvSpace.gutter)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: RvSpace.m) {
                     ForEach(related) { item in
@@ -250,24 +240,24 @@ struct ProductDetailView: View {
 
     // MARK: - Sticky bottom bar (floating Liquid Glass panel)
 
+    /// Actions only, as pills: "Add to cart" (bone) then "Buy now", the screen's one red action.
     private var bottomBar: some View {
         VStack(spacing: RvSpace.s) {
-            HStack {
-                Eyebrow(sizes.isEmpty ? "One size" : selectedSize.map { "Size \($0)" } ?? "Select a size",
-                        color: sizeMissing && selectedSize == nil ? Rv.redText : Rv.textMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                PriceText(amount: product.price, compareAt: product.compareAtPrice)
-            }
-            GlassEffectContainer(spacing: RvSpace.m) {
-                HStack(spacing: RvSpace.m) {
-                    RvButton("ADD TO VAULT", variant: .secondary, enabled: !vault.isBusy, loading: isAdding, height: 52) {
-                        addToVault()
-                    }
-                    RvButton("ORDER NOW", enabled: !isAdding && !vault.isBusy, height: 52) { orderNow() }
+            HStack(spacing: RvSpace.m) {
+                RvButton("Add to cart", variant: .secondary, enabled: !vault.isBusy, loading: isAdding, loadingTitle: "Adding…") {
+                    addToVault()
                 }
+                RvButton("Buy now", enabled: !isAdding && !vault.isBusy) { orderNow() }
+            }
+            if needsSize {
+                Text("Pick a size first").rvStyle(RvType.caption).foregroundStyle(Rv.textMuted)
             }
         }
-        .rvGlassPanel()
+        .frame(maxWidth: 560)
+        .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.m)
+        .frame(maxWidth: .infinity)
+        .background(Rv.background.opacity(0.92).ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(Rv.hairline8).frame(height: 1) }
     }
 }
 
@@ -281,12 +271,12 @@ private struct RelatedCard: View {
             DlPhoto(name: product.imageName)
                 .aspectRatio(0.8, contentMode: .fit)
                 .background(Rv.surface)
-                .clipShape(RoundedRectangle(cornerRadius: RvRadius.m))
-                .overlay(RoundedRectangle(cornerRadius: RvRadius.m).stroke(Rv.hairline))
-            Text(product.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
-            PriceText(amount: product.price, compareAt: product.compareAtPrice)
+                .clipShape(RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous).strokeBorder(Rv.hairline12, lineWidth: 1))
+            Text(Fmt.displayName(product.name)).rvStyle(RvType.labelStrong).foregroundStyle(Rv.text).lineLimit(1)
+            RvPrice(amount: product.price, compareAt: product.compareAtPrice)
         }
-        .frame(width: 140)
+        .frame(width: 168)
         .accessibilityElement(children: .combine)
     }
 }

@@ -6,11 +6,12 @@ struct VaultView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(WalletStore.self) private var wallet
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedTab: VaultTab = .holding
+    @Environment(\.jumpToTab) private var jumpToTab
+    @State private var selectedTab: VaultTab = .passes
     @State private var checkout: VaultCheckout?
     @State private var errorMessage: String?
     @State private var pendingRemoval: VaultItem?
-    @State private var qrTicket: Ticket?
+    @State private var qrTicketID: String?
     @State private var showPayKicks = false
     @State private var showLoadKicks = false
     @Binding private var requestedTab: VaultTab?
@@ -23,7 +24,7 @@ struct VaultView: View {
     }
 
     /// Pushed from another screen (back bar).
-    init(initialTab: VaultTab = .holding) {
+    init(initialTab: VaultTab = .passes) {
         _selectedTab = State(initialValue: initialTab)
         _requestedTab = .constant(nil)
         pushed = true
@@ -34,24 +35,26 @@ struct VaultView: View {
         let items: [VaultItem]
     }
 
+    /// The Vault segments, in the order they show (as on Android): Passes, Tokens, Cart, Orders.
     enum VaultTab: String, CaseIterable, Identifiable {
-        case holding = "HOLDING"
-        case passes  = "PASSES"
-        case orders  = "ORDERS"
+        case passes  = "Passes"
         /// Rave Tokens. Shown, and selectable, only while the wallet flag is on.
-        case tokens  = "TOKENS"
+        case tokens  = "Tokens"
+        case holding = "Cart"
+        case orders  = "Orders"
         var id: String { rawValue }
     }
 
     private var visibleTabs: [VaultTab] { VaultTab.allCases.filter { $0 != .tokens || wallet.isEnabled } }
-    private var shownTab: VaultTab { selectedTab == .tokens && !wallet.isEnabled ? .holding : selectedTab }
+    private var shownTab: VaultTab { selectedTab == .tokens && !wallet.isEnabled ? .passes : selectedTab }
+    private var cartBarShown: Bool { shownTab == .holding && !vault.items.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
             if pushed {
                 RvTopBar("Vault", onBack: { dismiss() }) { badge }
             } else {
-                TabHeader("Vault") { badge }
+                TabHeader("Vault", plannerSlot: true) { badge }
             }
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: RvSpace.l) {
@@ -64,15 +67,34 @@ struct VaultView: View {
                 .frame(maxWidth: 480)
                 .frame(maxWidth: .infinity)
             }
+            .plannerScrollHide(.vault)
+            // Cart total pinned at the bottom, so Checkout is always one tap away however long the cart is.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if cartBarShown {
+                    CartTotalBar(total: vault.goodsTotal, count: vault.count, enabled: !vault.isBusy) {
+                        checkout = VaultCheckout(items: vault.items)
+                    }
+                    .frame(maxWidth: 480)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.25), value: cartBarShown)
             .refreshable {
+                async let parties = try? PartyRepository.fetch()
                 await vault.load()
+                _ = await parties
                 if shownTab == .tokens { await wallet.refresh() }
             }
         }
         .background(Rv.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task { await vault.load() }
+        .tabBarRoot()
+        .task {
+            await vault.load()
+            if await GatewayCheckout.confirmPending() { await vault.load(); await wallet.refresh() }
+        }
         .task { await wallet.refresh() }
+        .task { _ = try? await PartyRepository.fetch() }  // a party may have moved since the pass was booked
         .onChange(of: requestedTab, initial: true) { _, tab in
             if let tab {
                 selectedTab = tab
@@ -82,19 +104,16 @@ struct VaultView: View {
         .alert("Couldn't update Vault", isPresented: Binding(
             get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } }
         )) { Button("OK", role: .cancel) { } } message: { Text(errorMessage ?? "") }
-        .alert("Remove from Vault?", isPresented: Binding(
+        .alert("Remove from cart?", isPresented: Binding(
             get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }
         ), presenting: pendingRemoval) { item in
-            Button("REMOVE", role: .destructive) { updateCart { try await vault.remove(item) } }
+            Button("Remove", role: .destructive) { updateCart { try await vault.remove(item) } }
             Button("Cancel", role: .cancel) { }
         } message: { item in
-            Text("\(item.product.name)\(item.size.map { " · size \($0)" } ?? "") will be taken out of your Vault.")
+            Text("\(item.product.name)\(item.size.map { " · size \($0)" } ?? "") will be taken out of your cart.")
         }
-        .sheet(item: $qrTicket) { ticket in
-            TicketQrSheet(ticket: ticket)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Rv.surface)
+        .fullScreenCover(isPresented: Binding(get: { qrTicketID != nil }, set: { if !$0 { qrTicketID = nil } })) {
+            DoorPassScreen(tickets: vault.tickets, selectedID: qrTicketID ?? "", onClose: { qrTicketID = nil })
         }
         .fullScreenCover(item: $checkout) { selection in
             CheckoutFlowView(
@@ -108,9 +127,10 @@ struct VaultView: View {
         .fullScreenCover(isPresented: $showLoadKicks) { LoadTokensView() }
     }
 
-    /// Header badge: the user's Rave Tokens (wallet flag only); tapping it opens the TOKENS segment.
+    /// Header badge: the user's Rave Tokens (wallet flag only); tapping it opens the Tokens segment.
+    /// Hidden on Passes, which shows passes only.
     @ViewBuilder private var badge: some View {
-        if wallet.isEnabled {
+        if wallet.isEnabled && shownTab != .passes {
             RaveTokenBalancePill(tokens: wallet.balance) { withAnimation { selectedTab = .tokens } }
         }
     }
@@ -118,11 +138,10 @@ struct VaultView: View {
     private var picker: some View {
         let counts: [VaultTab: Int] = [.holding: vault.count, .passes: vault.tickets.count, .orders: vault.orders.count]
         let tabs = visibleTabs
-        return VaultSegmentedPicker(
-            options: tabs.map(\.rawValue),
-            selected: tabs.firstIndex(of: shownTab) ?? 0,
-            badges: tabs.map { tab in counts[tab].flatMap { $0 > 0 ? String($0) : nil } }
-        ) { selectedTab = tabs[$0] }
+        return RvSegmented(
+            options: tabs.map { tab in counts[tab].flatMap { $0 > 0 ? "\(tab.rawValue) \($0)" : nil } ?? tab.rawValue },
+            selected: Binding(get: { tabs.firstIndex(of: shownTab) ?? 0 }, set: { selectedTab = tabs[$0] })
+        )
     }
 
     // MARK: - Sections
@@ -141,43 +160,42 @@ struct VaultView: View {
         switch shownTab {
         case .holding:
             switch sectionState(isEmpty: vault.items.isEmpty, isCurrent: true) {
-            case .loading: skeletons(124)
+            case .loading: skeletons(130, radius: RvRadius.card)
             case .error:
-                RvErrorState(message: "We couldn't load your Vault. Check your connection and try again.") { reload() }
+                RvErrorState(message: "Check your connection and try again.", title: "Couldn't load your cart") { reload() }
             case .empty:
-                RvEmptyState(symbol: "bag", title: "Nothing in your vault yet",
+                RvEmptyState(symbol: "bag", title: "Nothing in your cart yet",
                              message: "Pieces you add from the store land here, ready for checkout.")
             case .content: holdingContent
             }
         case .passes:
             switch sectionState(isEmpty: vault.tickets.isEmpty, isCurrent: vault.ticketsAreCurrent) {
-            case .loading: skeletons(200)
+            case .loading: skeletons(132, radius: RvRadius.ticketS)
             case .error:
-                RvErrorState(message: "We couldn't load your passes. Check your connection and try again.") { reload() }
+                RvErrorState(message: "Check your connection and try again.", title: "Couldn't load your passes") { reload() }
             case .empty:
-                RvEmptyState(symbol: "ticket", title: "No passes yet",
-                             message: "Book a party and your entry pass shows up here with its QR code.")
+                PassesEmptyState { jumpToTab?(.party) }
             case .content:
                 if vault.isShowingSavedTickets && !vault.isLoading {
-                    RvBanner(message: "Showing saved bookings. Refreshing when connected.", actionTitle: "RETRY") { reload() }
+                    RvBanner(message: "Showing saved bookings. Refreshing when connected.", actionTitle: "Retry") { reload() }
                 }
                 ForEach(vault.tickets) { ticket in
-                    PassStub(ticket: ticket, onShowQr: { qrTicket = ticket },
+                    PassStub(ticket: ticket, onShowQr: { qrTicketID = ticket.id },
                              kicks: wallet.kicks(for: ticket.event.id),
                              onPayKicks: { showPayKicks = true }, onLoadKicks: { showLoadKicks = true })
                 }
             }
         case .orders:
             switch sectionState(isEmpty: vault.orders.isEmpty, isCurrent: vault.ordersAreCurrent) {
-            case .loading: skeletons(180)
+            case .loading: skeletons(180, radius: RvRadius.card)
             case .error:
-                RvErrorState(message: "We couldn't load your orders. Check your connection and try again.") { reload() }
+                RvErrorState(message: "Check your connection and try again.", title: "Couldn't load your orders") { reload() }
             case .empty:
                 RvEmptyState(symbol: "shippingbox", title: "No orders yet",
                              message: "Orders you place show up here with their status and delivery address.")
             case .content:
                 if vault.isShowingSavedOrders && !vault.isLoading {
-                    RvBanner(message: "Showing saved orders. Refreshing when connected.", actionTitle: "RETRY") { reload() }
+                    RvBanner(message: "Showing saved orders. Refreshing when connected.", actionTitle: "Retry") { reload() }
                 }
                 ForEach(vault.orders) { OrderCard(order: $0) }
             }
@@ -186,8 +204,8 @@ struct VaultView: View {
         }
     }
 
-    private func skeletons(_ height: CGFloat) -> some View {
-        ForEach(0..<3, id: \.self) { _ in RvSkeleton(radius: RvRadius.m).frame(height: height) }
+    private func skeletons(_ height: CGFloat, radius: CGFloat) -> some View {
+        ForEach(0..<3, id: \.self) { _ in RvSkeleton(radius: radius).frame(height: height) }
     }
 
     @ViewBuilder
@@ -201,9 +219,8 @@ struct VaultView: View {
                 onRemove: { pendingRemoval = item }
             )
         }
-        SummaryCard(total: vault.goodsTotal, count: vault.count, enabled: !vault.isBusy) {
-            checkout = VaultCheckout(items: vault.items)
-        }
+        Text("Delivery details are confirmed at checkout.").rvStyle(RvType.labelRegular).foregroundStyle(Rv.textDim)
+            .padding(.horizontal, RvSpace.xs)
     }
 
     private func reload() { Task { await vault.load() } }
@@ -218,34 +235,40 @@ struct VaultView: View {
 
 // MARK: - Holding
 
-private struct SummaryCard: View {
+/// Pinned cart total: item count and total on the left, Checkout on the right.
+private struct CartTotalBar: View {
     let total: Int
     let count: Int
     let enabled: Bool
     let onCheckout: () -> Void
 
     var body: some View {
-        RvCard(radius: 28, glass: true) {
-            VStack(alignment: .leading, spacing: RvSpace.m) {
-                HStack {
-                    Eyebrow("Items")
-                    Spacer()
-                    Text(String(format: "%02d", count)).rvStyle(RvType.mono).foregroundStyle(Rv.text)
-                }
-                RvDivider()
-                HStack {
-                    Eyebrow("Total", color: Rv.text)
-                    Spacer()
-                    PriceText(amount: total, style: RvTextStyle(font: RvType.price.font, size: 22, lineHeight: 26, tracking: 0))
-                }
-                .accessibilityElement(children: .combine)
-                Text("Delivery details are confirmed at checkout.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
-                RvButton("CHECKOUT", enabled: enabled, action: onCheckout).padding(.top, RvSpace.xs)
-            }
+        let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: RvSpace.m) { totalBlock.frame(maxWidth: .infinity, alignment: .leading); button.frame(width: 170) }
+            VStack(alignment: .leading, spacing: RvSpace.s) { totalBlock; button }
         }
+        .padding(RvSpace.m)
+        .background(shape.fill(Rv.surface1))
+        .overlay(shape.strokeBorder(Rv.border, lineWidth: 1))
+        .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.s)
+    }
+
+    private var totalBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(count == 1 ? "Total, 1 item" : "Total, \(count) items").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
+            RvPrice(amount: total)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var button: some View {
+        RvButton("Checkout", enabled: enabled,
+                 disabledReason: enabled ? nil : "Wait a moment, your cart is updating", action: onCheckout)
     }
 }
 
+/// Cart row (2b): outlined card, 72-wide 4:5 thumb, name and size, a bin, then the stepper and the price.
 private struct VaultItemCard: View {
     let item: VaultItem
     let enabled: Bool
@@ -254,31 +277,31 @@ private struct VaultItemCard: View {
     let onRemove: () -> Void
 
     var body: some View {
-        let name = item.product.name
-        RvCard(padding: RvSpace.m) {
+        let name = Fmt.displayName(item.product.name)
+        RvCard {
             HStack(alignment: .top, spacing: RvSpace.m) {
                 VaultImage(name: item.product.imageName)
-                    .frame(width: 84, height: 105)
-                    .clipShape(RoundedRectangle(cornerRadius: RvRadius.s))
+                    .frame(width: 72, height: 90)
+                    .clipShape(RoundedRectangle(cornerRadius: RvRadius.thumb))
                 VStack(alignment: .leading, spacing: RvSpace.xs) {
                     HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: RvSpace.xs) {
-                            Text(name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).rvStyle(RvType.bodyStrong).foregroundStyle(Rv.text).lineLimit(2)
                             if let size = item.size {
-                                Text("SIZE \(size)").rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted)
+                                Text("Size \(size)").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)
                             }
                         }
                         .padding(.top, RvSpace.xs)
                         Spacer(minLength: 0)
-                        CircleIconButton("trash", label: "Remove \(name) from Vault", size: 36, iconSize: 16,
+                        CircleIconButton("trash", label: "Remove \(name) from cart", size: 44, iconSize: 17,
                                          tint: Rv.textMuted, action: onRemove)
+                            .overlay(Circle().strokeBorder(Rv.background, lineWidth: 2))
                             .disabled(!enabled)
                     }
-                    Spacer(minLength: 0)
                     HStack {
                         stepper(name)
-                        Spacer()
-                        PriceText(amount: item.total)
+                        Spacer(minLength: RvSpace.s)
+                        RvPrice(amount: item.total)
                     }
                 }
             }
@@ -286,20 +309,25 @@ private struct VaultItemCard: View {
         .opacity(enabled ? 1 : 0.7)
     }
 
+    /// − 2 + in a 14% pill; 48 touch on each side.
     private func stepper(_ name: String) -> some View {
         HStack(spacing: 0) {
-            CircleIconButton("minus", label: "Decrease quantity of \(name)", size: 32, iconSize: 14,
-                             background: Rv.surface0, action: onDecrement)
-                .disabled(!enabled || item.quantity <= 1).opacity(item.quantity <= 1 ? 0.4 : 1)
-            Text("\(item.quantity)").rvStyle(RvType.mono).foregroundStyle(Rv.text)
-                .frame(minWidth: 24)
+            Button(action: onDecrement) {
+                Image(systemName: "minus").font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 40).contentShape(Rectangle())
+            }
+            .disabled(!enabled || item.quantity <= 1).opacity(item.quantity <= 1 ? 0.4 : 1)
+            .accessibilityLabel("Decrease quantity of \(name)")
+            Text("\(item.quantity)").rvStyle(RvType.labelStrong).monospacedDigit().frame(minWidth: 20)
                 .accessibilityLabel("Quantity \(item.quantity)")
-            CircleIconButton("plus", label: "Increase quantity of \(name)", size: 32, iconSize: 14,
-                             background: Rv.surface0, action: onIncrement)
-                .disabled(!enabled || item.quantity >= 99)
+            Button(action: onIncrement) {
+                Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).frame(width: 44, height: 40).contentShape(Rectangle())
+            }
+            .disabled(!enabled || item.quantity >= 99)
+            .accessibilityLabel("Increase quantity of \(name)")
         }
-        .background(RoundedRectangle(cornerRadius: RvRadius.s).fill(Rv.surface0))
-        .overlay(RoundedRectangle(cornerRadius: RvRadius.s).stroke(Rv.border))
+        .buttonStyle(.plain)
+        .foregroundStyle(Rv.text)
+        .overlay(Capsule().strokeBorder(Rv.hairline14, lineWidth: 1))
     }
 }
 
@@ -328,7 +356,7 @@ private struct OrderCard: View {
                             .clipShape(RoundedRectangle(cornerRadius: RvRadius.s))
                         VStack(alignment: .leading, spacing: RvSpace.xxs) {
                             Text(item.product.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
-                            Text([item.size.map { "SIZE \($0)" }, "QTY \(item.quantity)"].compactMap { $0 }.joined(separator: " · "))
+                            Text([item.size.map { "Size \($0)" }, "QTY \(item.quantity)"].compactMap { $0 }.joined(separator: " · "))
                                 .rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted)
                         }
                         Spacer(minLength: 0)
@@ -356,17 +384,35 @@ private struct OrderCard: View {
 
 // MARK: - Passes
 
-private extension Ticket {
-    var entriesLabel: String { quantity == 1 ? "1 entry" : "\(quantity) entries" }
-    /// Why the QR can't be used at the door yet, or nil when it's valid.
-    var entryNote: String? {
-        if isActive { return nil }
-        if paymentStatus == "pending" { return "PAYMENT PENDING — not valid for entry yet" }
-        if status == "Used" { return "CHECKED IN — this pass has been used at the door" }
-        return "\(statusLabel.uppercased()) — not valid for entry"
+/// No passes: where they come from and what a pass does here; "Find a party" opens the Party tab.
+private struct PassesEmptyState: View {
+    let onFindParty: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: RvSpace.m) {
+            Text("No Passes Yet").rvStyle(RvType.displayM).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
+            Text("When you book a night, its pass lands here and works offline.")
+                .rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted).frame(maxWidth: 300, alignment: .leading)
+            HStack(alignment: .top, spacing: RvSpace.m) {
+                Image(systemName: "qrcode").font(.system(size: 18)).foregroundStyle(Rv.text)
+                    .frame(width: 40, height: 40).overlay(Circle().strokeBorder(Rv.hairline12, lineWidth: 1))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("One QR for your whole crew").rvStyle(RvType.labelStrong).foregroundStyle(Rv.text)
+                    Text("Book for your friends and one scan at the door lets you all in.")
+                        .rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted)
+                }
+                .padding(.top, 2)
+            }
+            .accessibilityElement(children: .combine)
+            .padding(.top, RvSpace.xs)
+            RvButton("Find a party", action: onFindParty).padding(.top, RvSpace.xs)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, RvSpace.xl)
     }
 }
 
+/// One pass in the list: the bone ticket (QR column only while it's valid), "Open event group", and the
+/// Rave Tokens row for open wallet events.
 private struct PassStub: View {
     let ticket: Ticket
     let onShowQr: () -> Void
@@ -377,87 +423,31 @@ private struct PassStub: View {
 
     var body: some View {
         let event = ticket.event
-        TicketStub(accent: ticket.isActive ? Rv.red : Rv.borderStrong) {
-            HStack {
-                VaultDateReadout(date: event.date)
-                Spacer(minLength: RvSpace.s)
-                RvChip(ticket.statusLabel, background: ticket.isActive ? Rv.redTint : Rv.overlay,
-                       color: ticket.isActive ? Rv.text : Rv.warning)
-            }
-            Spacer().frame(height: RvSpace.m)
-            Text(event.name.uppercased()).rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(2)
-                .accessibilityAddTraits(.isHeader)
-            Spacer().frame(height: RvSpace.xs)
-            Text("\(event.venue), \(event.city)").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).lineLimit(1)
-            Spacer().frame(height: RvSpace.s)
-            Text("\(ticket.tier.name) · \(ticket.entriesLabel) · \(VaultFmt.time(event.date))".uppercased())
-                .rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
-        } bottom: {
-            HStack {
-                VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                    Eyebrow(ticket.code != nil ? "Code" : "Booking ref")
-                    Text(ticket.code ?? String(ticket.id.suffix(8)).uppercased())
-                        .rvStyle(RvType.mono).foregroundStyle(Rv.text).lineLimit(1).textSelection(.enabled)
-                }
-                Spacer(minLength: RvSpace.s)
-                RvButton("SHOW QR", variant: ticket.isActive ? .primary : .secondary, symbol: "qrcode",
-                         height: RvSpace.touch, action: onShowQr)
-                    .frame(width: 132)
-            }
-            if let note = ticket.entryNote {
-                Text(note).rvStyle(RvType.monoS).foregroundStyle(Rv.warning).padding(.top, RvSpace.s)
-            }
+        let ended = ticket.isActive && event.date.addingTimeInterval(8 * 3600) <= .now
+        let status = [LiveParties.shared.chip(for: event.id), ticket.doorNote, ended ? "Ended" : nil].compactMap { $0 }.joined(separator: " · ")
+        VStack(alignment: .leading, spacing: RvSpace.s) {
+            RvPassTicketCard(
+                dateLabel: "\(Fmt.partyDate(event.date)) · \(event.placeLine)",
+                title: Fmt.displayName(event.name),
+                detail: "\(ticket.tier.name) · admits \(ticket.quantity)",
+                qrContent: ticket.isActive ? ticket.qrPayload : nil,
+                statusLabel: status.isEmpty ? nil : status,
+                onClick: onShowQr
+            )
             if ticket.grantsEventChat {
                 NavigationLink { EventChatView(event: ticket.event) } label: {
-                    Text("OPEN EVENT GROUP →").rvStyle(RvType.label).foregroundStyle(Rv.redText)
-                        .frame(minHeight: RvSpace.touch).contentShape(Rectangle())
+                    HStack(spacing: RvSpace.xs) {
+                        Text("Open event group").rvStyle(RvType.labelStrong)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(Rv.text)
+                    .frame(minHeight: RvSpace.touch).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, RvSpace.xxs)
-            } else if ticket.paymentStatus == "pending" {
-                Text("Event group opens after payment confirmation.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
-                    .padding(.top, RvSpace.xxs)
             }
             if let kicks {
-                RvDivider().padding(.vertical, RvSpace.m)
                 PassTokensRow(kicks: kicks, onPay: onPayKicks, onLoad: onLoadKicks)
             }
-        }
-    }
-}
-
-private struct TicketQrSheet: View {
-    let ticket: Ticket
-
-    var body: some View {
-        let note = ticket.entryNote
-        ScrollView {
-            VStack(spacing: RvSpace.m) {
-                Eyebrow("// Entry pass", color: Rv.red)
-                Text(ticket.event.name.uppercased()).rvStyle(RvType.displayM).foregroundStyle(Rv.text)
-                    .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-                Text(ticket.admitsLabel).rvStyle(RvType.displayS).foregroundStyle(Rv.red).multilineTextAlignment(.center)
-                Text(ticket.tier.name.uppercased()).rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted)
-                ZStack {
-                    VaultQrImage(content: ticket.code ?? ticket.id,
-                                 label: note == nil ? "Entry QR code for \(ticket.event.name)" : "Entry QR code, not valid yet")
-                        .opacity(note == nil ? 1 : 0.25)
-                    if note != nil {
-                        Image(systemName: "hourglass").font(.system(size: 36, weight: .semibold)).foregroundStyle(Rv.warning)
-                    }
-                }
-                .padding(.vertical, RvSpace.s)
-                if let note {
-                    Text(note).rvStyle(RvType.eyebrow).foregroundStyle(Rv.warning).multilineTextAlignment(.center)
-                }
-                Text(ticket.code ?? ticket.id).rvStyle(RvType.mono).foregroundStyle(Rv.textMuted)
-                    .multilineTextAlignment(.center).textSelection(.enabled)
-                Text(Fmt.dateBadge(ticket.event.date)).rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, RvSpace.gutter)
-            .padding(.top, RvSpace.xxl)
-            .padding(.bottom, RvSpace.xl)
         }
     }
 }

@@ -80,19 +80,19 @@ struct PartyMapView: View {
                     .font(.brand(size: 17, weight: .semibold))
                     .foregroundStyle(Color.rvText)
                     .frame(width: 44, height: 44)
-                    .glassEffect(.regular.interactive(), in: Circle())
+                    .rvFlatGlass(.regular.interactive(), in: Circle())
             }
             .accessibilityLabel("Close map")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("PARTY MAP").font(.brand(size: 17, weight: .black)).foregroundStyle(Color.rvText)
+                Text("Party map").font(.brand(size: 17, weight: .black)).foregroundStyle(Color.rvText)
                 Text(subtitle).font(.brand(size: 13)).foregroundStyle(Color.rvTextMuted).lineLimit(1)
             }
             .padding(.horizontal, 16).frame(minHeight: 44)
-            .glassEffect(.regular, in: Capsule())
+            .rvFlatGlass(.regular, in: Capsule())
 
             Spacer(minLength: 0)
-            if locating { ProgressView().tint(.rvRed).frame(width: 44, height: 44).glassEffect(.regular, in: Circle()) }
+            if locating { ProgressView().tint(.rvRed).frame(width: 44, height: 44).rvFlatGlass(.regular, in: Circle()) }
         }
         .padding(.horizontal, 16).padding(.top, 6)
     }
@@ -111,7 +111,7 @@ struct PartyMapView: View {
                         Image(systemName: "chevron.down")
                             .font(.brand(size: 15, weight: .semibold)).foregroundStyle(Color.rvText)
                             .frame(width: 44, height: 44)
-                            .glassEffect(.regular.interactive(), in: Circle())
+                            .rvFlatGlass(.regular.interactive(), in: Circle())
                     }
                     .accessibilityLabel("Hide party card")
                     if !pin.spot.exact {
@@ -123,7 +123,7 @@ struct PartyMapView: View {
                         Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                             .font(.brand(size: 14, weight: .semibold)).foregroundStyle(Color.rvText)
                             .padding(.horizontal, 14).frame(minHeight: 44)
-                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .rvFlatGlass(.regular.interactive(), in: Capsule())
                     }
                     .accessibilityHint("Opens Maps with directions to \(pin.events[0].venue)")
                 }
@@ -155,7 +155,7 @@ struct PartyMapView: View {
                  : "Tap a pin to see the party")
                 .font(.brand(size: 14, weight: .medium)).foregroundStyle(Color.rvText)
                 .padding(.horizontal, 18).frame(minHeight: 44)
-                .glassEffect(.regular, in: Capsule())
+                .rvFlatGlass(.regular, in: Capsule())
                 .padding(.bottom, 8)
         }
     }
@@ -241,7 +241,7 @@ private struct PartyPinView: View {
                     .rotationEffect(.degrees(180))
                     .foregroundStyle(selected ? Color.white : Color.rvRed)
                     .offset(y: -3)
-                Text(Self.day.string(from: pin.events[0].date).uppercased())
+                Text(Self.day.string(from: pin.events[0].date))
                     .font(.brand(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(Color.rvText)
                     .padding(.horizontal, 6).padding(.vertical, 2)

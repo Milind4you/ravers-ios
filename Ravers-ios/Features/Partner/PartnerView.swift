@@ -1,72 +1,57 @@
 import SwiftUI
 
-/// Partner, matching Android's "Find your crew" redesign: thin wide-tracked display type, dark glass,
-/// red light streaks, a tall swipe deck and glass buttons. iOS keeps its Liquid Glass surfaces.
+/// Partner (direction 2b, one to one with Android PartnerViews.kt): logo header with the matches pill and
+/// profile button, a Swipe / Community switch, then the swipe deck (or the Community hub).
 struct PartnerView: View {
     var goToProfile: () -> Void = {}
     @Environment(MatchStore.self) private var store
     @Environment(ProfileViewModel.self) private var profile
     @Environment(NearbyPartnerService.self) private var nearby
+    @Environment(VaultStore.self) private var vault
     @State private var openChat: RaverProfile?
-    @State private var showCommunity = false
-    @State private var communityRoute: CommunityRoute?
     @State private var showSquads = false
-    @State private var communityExpanded = false
+    @State private var showMatches = false
+    /// Your pick of Swipe (0) or Community (1); until you pick, it follows your passes.
+    @SceneStorage("partner.section") private var pickedRaw = -1
+
+    private static let sections = ["Swipe", "Community"]
+    /// Community when you hold an active pass for a party that has not happened yet, otherwise Swipe.
+    private var section: Binding<Int> {
+        Binding(get: {
+            if pickedRaw >= 0 { return pickedRaw }
+            let today = Calendar.current.startOfDay(for: .now)
+            return vault.tickets.contains { $0.isActive && $0.event.date >= today } ? 1 : 0
+        }, set: { pickedRaw = $0 })
+    }
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Color.rvBackground.ignoresSafeArea()
-                // Red bloom and a light streak behind the content.
-                RadialGradient(colors: [Color.rvRed.opacity(0.28), .clear], center: .init(x: 0.85, y: 0.05),
-                               startRadius: 0, endRadius: 420)
-                    .ignoresSafeArea()
-                LightStreak(from: .init(x: -0.1, y: 0.32), bend: .init(x: 0.55, y: 0.05), to: .init(x: 1.1, y: 0.22))
-                    .ignoresSafeArea()
-                    .accessibilityHidden(true)
-
-                ScrollViewReader { scroller in
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        header
-                        hero
-                        NearbyPartnerSection(onChat: { openChat = $0 })
-                        banners
-                        deck.id("deck")
-                        Label {
-                            Text("Real connections need two right swipes. Chat opens when you both match.".uppercased())
-                                .font(.brand(size: 11, weight: .medium)).tracking(1.1)
-                                .foregroundStyle(Color.rvTextMuted)
-                        } icon: {
-                            Image(systemName: "lock.fill").foregroundStyle(Color.rvTextMuted)
-                        }
-                        .padding(.top, 4)
-                        SquadsEntryCard { showSquads = true }
-                            .padding(.top, 6)
-                        communityGrid(scroller)
-                    }
-                    .padding(.horizontal, 18).padding(.bottom, 28)
-                    .frame(maxWidth: 520).frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                TabHeader("Partner", logo: true) {
+                    RvOutlinedPill(text: "\(store.matches.count)", symbol: "person.2.fill",
+                                   accessibility: "View matches, \(store.matches.count)") { showMatches = true }
+                    CircleIconButton("person", label: "Your profile", action: goToProfile)
                 }
-                .defaultScrollAnchor(.top, for: .sizeChanges)
-                }
+                RvSegmented(options: Self.sections, selected: section)
+                    .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
+                if section.wrappedValue == 0 { swipe } else { community }
             }
-            .foregroundStyle(Color.rvText)
+            .frame(maxWidth: 520).frame(maxWidth: .infinity)
+            .background(Rv.background.ignoresSafeArea())
+            .foregroundStyle(Rv.text)
             .toolbar(.hidden, for: .navigationBar)
+            .tabBarRoot()
             .navigationDestination(item: $openChat) { ChatView(raver: $0) }
-            .navigationDestination(item: $communityRoute) { CommunityDestination(route: $0) }
             .navigationDestination(isPresented: $showSquads) { SquadsHomeView() }
-            .navigationDestination(isPresented: $showCommunity) {
-                CommunityHubView(onLiveConnect: { showCommunity = false })
-            }
+            .navigationDestination(isPresented: $showMatches) { MatchesInboxView() }
             .fullScreenCover(item: Binding(get: { store.lastMatch }, set: { store.lastMatch = $0 })) { matched in
                 MatchMomentView(raver: matched, me: profile.profile, unlock: store.chatUnlockDate(for: matched),
                                 onMessage: { store.lastMatch = nil; openChat = matched },
                                 onDismiss: { store.lastMatch = nil })
             }
-            .refreshable { await store.load(); await store.syncNearby() }
             .onChange(of: profile.profile, initial: true) { _, me in nearby.updateCard(from: me) }
             .task {
+                // Silent background refresh: no spinner, swipes stay enabled.
                 while !Task.isCancelled {
                     await store.load()
                     do { try await Task.sleep(for: .seconds(8)) } catch { break }
@@ -75,143 +60,130 @@ struct PartnerView: View {
         }
     }
 
-    // MARK: - Header and hero
+    // MARK: - Swipe
 
-    private var header: some View {
-        HStack {
-            Image("subscription-logo").resizable().scaledToFill()
-                .frame(width: 140, height: 38).clipped()
-                .accessibilityLabel("RAVERS.IN")
-            Spacer()
-            NavigationLink { MatchesInboxView() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.2.fill")
-                    Text("\(store.matches.count)").font(.brand(size: 17, weight: .bold)).monospacedDigit()
-                }
-                .padding(.horizontal, 16).frame(minHeight: 44)
-                .glassEffect(.regular.interactive(), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("View matches, \(store.matches.count)")
-        }
-        .padding(.top, 8)
-    }
-
-    /// Community features below the match deck: five tiles and "Show more", which opens the rest right here.
-    private func communityGrid(_ scroller: ScrollViewProxy) -> some View {
-        let all = CommunityFeature.all
-        let shown = communityExpanded ? all : Array(all.prefix(5))
-        return VStack(alignment: .leading, spacing: RvSpace.m) {
-            HStack {
-                Text("Community").rvStyle(RvType.titleL).foregroundStyle(Rv.text).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { showCommunity = true } label: {
-                    HStack(spacing: 4) {
-                        Text("Hub").rvStyle(RvType.label)
-                        Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .bold))
+    private var swipe: some View {
+        GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: RvSpace.s) { notes }
+                        .padding(.horizontal, RvSpace.gutter)
+                    deck(height: min(max(geo.size.height - RvSpace.m * 2, 440), 620))
+                        .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.m)
+                    HStack(spacing: RvSpace.s) {
+                        Image(systemName: "lock").font(.system(size: 14)).foregroundStyle(Rv.textDim)
+                        Text("Chat opens only when you both swipe right.").rvStyle(RvType.caption).foregroundStyle(Rv.textMuted)
                     }
-                    .foregroundStyle(Rv.redText)
-                    .padding(.horizontal, 12).frame(minHeight: 36)
-                    .glassEffect(RvGlass.standard, in: Capsule())
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, RvSpace.s).padding(.bottom, RvSpace.l)
+                    .accessibilityElement(children: .combine)
+                    // iOS already has Nearby (Android shows it as Soon), so it stays here under the deck.
+                    NearbyPartnerSection(onChat: { openChat = $0 })
+                        .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.xl)
                 }
-                .buttonStyle(RvGlassPressStyle())
-                .accessibilityLabel("Open the Community hub with your groups")
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: RvSpace.m), count: 3), spacing: RvSpace.m) {
-                ForEach(shown) { f in
-                    CommunityFeatureTile(feature: f, onRoute: { communityRoute = $0 },
-                                         onLiveConnect: { withAnimation(.snappy) { scroller.scrollTo("deck", anchor: .top) } })
-                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                }
-                Button {
-                    withAnimation(.snappy(duration: 0.35)) { communityExpanded.toggle() }
-                } label: {
-                    CommunityTileLabel(title: communityExpanded ? "Show less" : "Show more",
-                                       symbol: communityExpanded ? "chevron.up.circle.fill" : "chevron.down.circle.fill")
-                }
-                .buttonStyle(RvPressStyle())
-                .accessibilityLabel(communityExpanded ? "Show fewer community features" : "Show all community features")
-            }
+            .refreshable { await store.load(); await store.syncNearby() }
         }
     }
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("FIND YOUR\nCREW")
-                .font(.brand(size: 36, weight: .light)).tracking(4.3)
-                .lineSpacing(2)
-                .accessibilityAddTraits(.isHeader)
-            Text("CONNECT  •  RAVE  •  REPEAT")
-                .font(.brand(size: 12, weight: .medium)).tracking(3.4)
-                .foregroundStyle(Color.rvTextMuted)
-            LinearGradient(colors: [.rvRed, .rvRed.opacity(0)], startPoint: .leading, endPoint: .trailing)
-                .frame(width: 120, height: 2)
-                .padding(.top, 2)
-        }
-    }
-
-    // MARK: - Banners
-
-    @ViewBuilder private var banners: some View {
+    @ViewBuilder private var notes: some View {
         if !profile.isLoading && (profile.ghostMode || profile.profile?.displayName.isEmpty != false) {
-            Button(action: goToProfile) {
-                HStack(spacing: 12) {
-                    Image(systemName: "person.crop.circle.badge.exclamationmark").font(.brand(size: 22))
-                    Text("Complete your profile and turn off Ghost mode so other members can swipe on you.")
-                        .font(.brand(size: 14)).multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 4) {
-                        Text("Update").font(.brand(size: 14, weight: .semibold))
-                        Image(systemName: "arrow.up.right").font(.brand(size: 12, weight: .bold))
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 64)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22))
-            }
-            .buttonStyle(.plain)
+            ProfileNudge(message: profile.ghostMode
+                            ? "Ghost mode is on, so other ravers can't find you. Turn it off in your profile."
+                            : "Complete your profile so other members can swipe on you.",
+                         symbol: profile.ghostMode ? "eye.slash" : "person",
+                         actionTitle: "Open profile", onAction: goToProfile)
         }
         if let error = store.errorMessage {
-            HStack {
-                Text(error).font(.brand(.footnote)).foregroundStyle(Color.rvTextMuted)
-                Spacer()
-                Button("Retry") { Task { await store.load() } }.font(.brand(.footnote).bold())
-            }
+            RvBanner(message: error, actionTitle: "Retry") { Task { await store.load() } }
         }
         if store.lastMatch == nil, let notice = store.notice {
-            Text(notice).font(.brand(.footnote)).foregroundStyle(Color.rvTextMuted)
+            Text(notice).rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted)
         }
         if store.showingSamples {
-            Label("Sample profiles until real ravers near you are discoverable.", systemImage: "sparkles")
-                .font(.brand(.footnote)).foregroundStyle(Color.rvTextMuted)
+            HStack(alignment: .top, spacing: RvSpace.s) {
+                Image(systemName: "info.circle").font(.system(size: 15)).foregroundStyle(Rv.textMuted).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sample profiles").rvStyle(RvType.labelStrong).foregroundStyle(Rv.text)
+                    Text("Try swiping with sample ravers. Real profiles appear here when other members are discoverable.")
+                        .rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted)
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 
-    // MARK: - Deck
-
-    @ViewBuilder private var deck: some View {
+    @ViewBuilder private func deck(height: CGFloat) -> some View {
         if let raver = store.topCandidate {
-            SwipeRaverCard(raver: raver, isBusy: store.isBusy,
+            SwipeRaverCard(raver: raver, next: store.candidates.dropFirst().first, isBusy: store.isBusy, height: height,
                            onPass: { Task { await store.pass(raver) } },
                            onLike: { Task { await store.like(raver) } })
                 .id(raver.id)
+        } else if !store.isLoading || !store.candidates.isEmpty {
+            AllCaughtUp(scanning: store.isLoading,
+                        onScan: { Task { await store.load() } },
+                        onViewMatches: { showMatches = true })
         } else {
-            VStack(spacing: 12) {
-                Image(systemName: "waveform").font(.brand(size: 34)).foregroundStyle(Color.rvRed)
-                Text("You're all caught up").font(.brand(size: 22, weight: .light)).tracking(1.5)
-                Text("Scan again for ravers who just joined, or explore your matches.")
-                    .font(.brand(size: 15)).foregroundStyle(Color.rvTextMuted).multilineTextAlignment(.center)
-                Group {
-                    Button(store.isLoading ? "Scanning…" : "Scan nearby ravers") { Task { await store.load() } }
-                        .disabled(store.isLoading)
-                        .font(.brand(size: 15, weight: .semibold))
-                        .padding(.horizontal, 18).frame(minHeight: 44)
-                        .glassEffect(.regular.interactive(), in: Capsule())
+            RoundedRectangle(cornerRadius: RvRadius.card).fill(Rv.surface).frame(height: height)
+                .accessibilityLabel("Loading profiles")
+        }
+    }
+
+    // MARK: - Community
+
+    private var community: some View {
+        CommunityHubView(onLiveConnect: { pickedRaw = 0 }, onOfflineGroups: { showSquads = true }, embedded: true)
+    }
+}
+
+/// Profile nudge row: icon, message, trailing action with a chevron. Outlined 2b card, 64+ tall.
+private struct ProfileNudge: View {
+    let message: String
+    let symbol: String
+    let actionTitle: String
+    let onAction: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
+        Button(action: onAction) {
+            HStack(spacing: RvSpace.m) {
+                Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Rv.textMuted)
+                Text(message).rvStyle(RvType.labelRegular).foregroundStyle(Rv.text)
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: RvSpace.xs) {
+                    Text(actionTitle).rvStyle(RvType.labelStrong).foregroundStyle(Rv.text)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Rv.textMuted)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 320)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+            .padding(.horizontal, RvSpace.cardInner).padding(.vertical, RvSpace.m)
+            .frame(minHeight: 64)
+            .background(shape.fill(Rv.background))
+            .overlay(shape.strokeBorder(Rv.hairline12, lineWidth: 1))
+            .contentShape(shape)
         }
-        if store.isBusy { ProgressView().frame(maxWidth: .infinity).tint(.rvRed) }
+        .buttonStyle(RvPressStyle(scale: 0.985))
+    }
+}
+
+/// Nobody left to swipe: centred title, a line and the two ways on.
+private struct AllCaughtUp: View {
+    let scanning: Bool
+    let onScan: () -> Void
+    let onViewMatches: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("You're All Caught Up").rvStyle(RvType.displayM).foregroundStyle(Rv.text)
+                .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+            Text("Scan again for ravers who just joined, or explore your matches.")
+                .rvStyle(RvType.labelRegular).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+                .padding(.top, RvSpace.m).padding(.bottom, RvSpace.xl)
+            RvButton("Scan for nearby ravers", loading: scanning, loadingTitle: "Scanning…") { if !scanning { onScan() } }
+            RvButton("View matches", variant: .ghost, action: onViewMatches).padding(.top, RvSpace.s)
+        }
+        .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xxl).padding(.bottom, RvSpace.l)
+        .overlay(RoundedRectangle(cornerRadius: RvRadius.card).strokeBorder(Rv.hairline12, lineWidth: 1))
     }
 }
 
@@ -249,25 +221,35 @@ struct LightStreak: View {
 
 // MARK: - Card
 
+/// The swipe deck: two outlined card edges under the stack, the next raver peeking, the top card you drag,
+/// LIKE / PASS stamps, then the pass and like buttons.
 private struct SwipeRaverCard: View {
     let raver: RaverProfile
+    var next: RaverProfile?
     let isBusy: Bool
+    var height: CGFloat = 560
     let onPass: () -> Void
     let onLike: () -> Void
     @State private var dragX: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let threshold: CGFloat = 96
 
     var body: some View {
-        VStack(spacing: 22) {
+        let progress = min(abs(dragX) / threshold, 1)
+        VStack(spacing: RvSpace.l) {
             ZStack {
-                // Glass card edges peeking under the deck.
-                RoundedRectangle(cornerRadius: 28).fill(Color(red: 0.055, green: 0.055, blue: 0.067))
-                    .overlay(RoundedRectangle(cornerRadius: 28).stroke(Color.white.opacity(0.12)))
-                    .padding(.horizontal, 22).offset(y: 18)
-                RoundedRectangle(cornerRadius: 28).fill(Color(red: 0.075, green: 0.075, blue: 0.085))
-                    .overlay(RoundedRectangle(cornerRadius: 28).stroke(Color.white.opacity(0.12)))
-                    .padding(.horizontal, 11).offset(y: 9)
-                card
+                edge.padding(.horizontal, RvSpace.xl).offset(y: RvSpace.l)
+                edge.padding(.horizontal, RvSpace.m).offset(y: RvSpace.s)
+                if let next {
+                    RaverCardFace(raver: next)
+                        .scaleEffect(0.95 + 0.05 * progress)
+                        .offset(y: (1 - progress) * 14)
+                        .opacity(progress)
+                        .accessibilityHidden(true)
+                }
+                RaverCardFace(raver: raver)
+                    .overlay(alignment: .topLeading) { stamp("Like", color: Rv.text, angle: -12).opacity(Double(max(dragX, 0) / threshold)) }
+                    .overlay(alignment: .topTrailing) { stamp("Pass", color: Rv.textMuted, angle: 12).opacity(Double(max(-dragX, 0) / threshold)) }
                     .offset(x: reduceMotion ? 0 : dragX)
                     .rotationEffect(.degrees(reduceMotion ? 0 : Double(dragX / 24)))
                     .gesture(DragGesture(minimumDistance: 20)
@@ -275,109 +257,155 @@ private struct SwipeRaverCard: View {
                             if !isBusy, abs(value.translation.width) > abs(value.translation.height) { dragX = value.translation.width }
                         }
                         .onEnded { value in
-                            if !isBusy, abs(value.translation.width) > abs(value.translation.height) {
-                                if value.translation.width > 80 { onLike() }
-                                else if value.translation.width < -80 { onPass() }
+                            guard !isBusy, abs(value.translation.width) > abs(value.translation.height) else {
+                                withAnimation(.easeOut(duration: 0.2)) { dragX = 0 }
+                                return
                             }
-                            withAnimation(.easeOut(duration: 0.2)) { dragX = 0 }
+                            if value.translation.width > threshold { fling(liked: true) }
+                            else if value.translation.width < -threshold { fling(liked: false) }
+                            else { withAnimation(.spring(response: 0.3, dampingFraction: 1)) { dragX = 0 } }
                         })
+                    .accessibilityAction(named: "Like") { onLike() }
+                    .accessibilityAction(named: "Pass") { onPass() }
             }
-            .frame(height: 620)
-            .padding(.bottom, 18)
+            .frame(height: height - 72 - RvSpace.l - RvSpace.m)
 
-            GlassEffectContainer {
-                HStack(spacing: 36) {
-                    Button(action: onPass) {
-                        Image(systemName: "xmark").font(.brand(size: 24, weight: .bold))
-                            .frame(width: 64, height: 64)
-                            .glassEffect(.regular.interactive(), in: Circle())
-                    }
-                    .accessibilityLabel("Pass \(raver.name)")
-                    Button(action: onLike) {
-                        Image(systemName: "heart.fill").font(.brand(size: 32, weight: .bold)).foregroundStyle(.white)
-                            .frame(width: 84, height: 84)
-                            .background(Circle().fill(RadialGradient(colors: [Color(red: 1, green: 0.25, blue: 0.33), .rvRedDeep],
-                                                                     center: .center, startRadius: 0, endRadius: 46)))
-                            .shadow(color: .rvRed.opacity(0.6), radius: 18)
-                    }
-                    .accessibilityLabel("Like \(raver.name)")
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
+            HStack(spacing: RvSpace.xxl) {
+                DeckButton(symbol: "xmark", label: "Pass on \(raver.name)", size: 64, primary: false, enabled: !isBusy) { fling(liked: false) }
+                DeckButton(symbol: "heart.fill", label: "Like \(raver.name)", size: 72, primary: true, enabled: !isBusy) { fling(liked: true) }
             }
+            .padding(.top, RvSpace.m)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: abs(dragX) > threshold)
+    }
+
+    private func fling(liked: Bool) {
+        guard !isBusy else { return }
+        if reduceMotion { liked ? onLike() : onPass(); return }
+        withAnimation(.easeIn(duration: 0.22)) { dragX = (liked ? 1 : -1) * 600 } completion: {
+            liked ? onLike() : onPass()
         }
     }
 
-    private var card: some View {
+    private var edge: some View {
+        RoundedRectangle(cornerRadius: RvRadius.card).fill(Rv.background)
+            .overlay(RoundedRectangle(cornerRadius: RvRadius.card).strokeBorder(Rv.hairline12, lineWidth: 1))
+    }
+
+    private func stamp(_ text: String, color: Color, angle: Double) -> some View {
+        Text(text).rvStyle(RvType.displayM).foregroundStyle(color)
+            .padding(.horizontal, RvSpace.m).padding(.vertical, RvSpace.xs)
+            .background(RoundedRectangle(cornerRadius: RvRadius.thumb).fill(Rv.background.opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: RvRadius.thumb).strokeBorder(color, lineWidth: 2))
+            .rotationEffect(.degrees(angle))
+            .padding(RvSpace.xl)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Pass is Surface 2 with a bone glyph; like is the screen's one red element with an ink glyph.
+private struct DeckButton: View {
+    let symbol: String
+    let label: String
+    let size: CGFloat
+    let primary: Bool
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(primary ? Rv.onRed : Rv.text)
+                .frame(width: size, height: size)
+                .background(Circle().fill(primary ? Rv.buttonRed : Rv.surface))
+                .overlay(Circle().strokeBorder(primary ? .clear : Rv.hairline12, lineWidth: 1))
+        }
+        .buttonStyle(RvPressStyle(scale: 0.94))
+        .opacity(enabled ? 1 : 0.4)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The profile card face: photo (or initials on Surface 2), a dark fade, distance and sample tags on top,
+/// then name, genres, anthem or city, artists and bio.
+private struct RaverCardFace: View {
+    let raver: RaverProfile
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous)
         ZStack(alignment: .bottomLeading) {
-            portrait
-            LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.92), location: 1)],
+            Color.clear.overlay { portrait }.clipped()
+            LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: Rv.background.opacity(0.55), location: 0.65),
+                                   .init(color: Rv.background.opacity(0.85), location: 1)],
                            startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    if let city = raver.city, !city.isEmpty { OutlineTag(text: city, symbol: "mappin") }
-                    Spacer()
-                    if raver.isDemo { OutlineTag(text: "Sample") }
+                HStack(spacing: RvSpace.s) {
+                    if raver.distanceKm > 0 { PhotoTag(text: String(format: "%.1f km away", raver.distanceKm), symbol: "mappin") }
+                    if raver.isDemo { PhotoTag(text: "Sample") }
                 }
-                Spacer()
-                if abs(dragX) > 30 {
-                    Text(dragX > 0 ? "LIKE" : "PASS").font(.brand(size: 30, weight: .black)).tracking(4)
-                        .foregroundStyle(dragX > 0 ? Color.green : Color.rvRed)
-                        .padding(.bottom, 8)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(raver.name.uppercased() + (raver.age > 0 ? ", \(raver.age)" : ""))
-                        .font(.brand(size: 32, weight: .regular)).tracking(0.6)
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: RvSpace.m) {
+                    Text(raver.name + (raver.age > 0 ? ", \(raver.age)" : ""))
+                        .rvStyle(RvType.displayM).foregroundStyle(Rv.text).lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
                     if !raver.genres.isEmpty {
-                        HStack(spacing: 8) { ForEach(raver.genres.prefix(2), id: \.self) { OutlineTag(text: $0) } }
+                        HStack(spacing: RvSpace.s) { ForEach(raver.genres.prefix(2), id: \.self) { RvSmallChip(text: $0) } }
                     }
-                    if !raver.anthem.isEmpty, raver.anthem != raver.bio {
-                        Label(raver.anthem, systemImage: "waveform").font(.brand(size: 15, weight: .medium))
-                    }
-                    if !raver.artists.isEmpty {
-                        Text(raver.artists.joined(separator: "  ·  ")).font(.brand(size: 14)).foregroundStyle(.white.opacity(0.8))
+                    VStack(alignment: .leading, spacing: RvSpace.xs) {
+                        if !raver.anthem.isEmpty {
+                            Label { Text(raver.anthem).rvStyle(RvType.body).lineLimit(1) } icon: {
+                                Image(systemName: "waveform").font(.system(size: 14))
+                            }
+                            .foregroundStyle(Rv.text)
+                        } else if let city = raver.city, !city.isEmpty {
+                            Label { Text(city).rvStyle(RvType.label) } icon: { Image(systemName: "mappin.and.ellipse").font(.system(size: 14)) }
+                                .foregroundStyle(Rv.textMuted)
+                        }
+                        if !raver.artists.isEmpty {
+                            Text(raver.artists.joined(separator: "  ·  ")).rvStyle(RvType.label).foregroundStyle(Rv.textMuted).lineLimit(1)
+                        }
                     }
                     if !raver.bio.isEmpty {
-                        Text(raver.bio).font(.brand(size: 16)).foregroundStyle(.white.opacity(0.85)).lineLimit(3)
+                        Text(raver.bio).rvStyle(RvType.body).foregroundStyle(Rv.text).lineLimit(3)
                     }
                 }
             }
-            .padding(22)
+            .padding(RvSpace.l)
         }
-        .foregroundStyle(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28)
-            .stroke(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
+        .background(Rv.surface)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Rv.hairline12, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 
-    /// The photo, or (no photo) a dark glass sheen with a red light streak, like Android.
+    /// A real photo when there is one; otherwise Surface 2 with the raver's initials.
     @ViewBuilder private var portrait: some View {
         if raver.imageName.hasPrefix("https") || (!raver.imageName.isEmpty && UIImage(named: raver.imageName) != nil) {
             RaverPortrait(raver: raver)
         } else {
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.1, green: 0.098, blue: 0.118), Color(red: 0.047, green: 0.047, blue: 0.059)],
-                               startPoint: .top, endPoint: .bottom)
-                LightStreak(from: .init(x: -0.1, y: 0.75), bend: .init(x: 0.45, y: 0.2), to: .init(x: 1.1, y: 0.35))
-            }
-            .accessibilityHidden(true)
+            let words = raver.name.split(separator: " ")
+            let initials = (words.count >= 2 ? "\(words[0].prefix(1))\(words[1].prefix(1))" : String(raver.name.prefix(2))).uppercased()
+            Text(initials).font(RvFontFace.display(96, weight: 800, width: 75)).foregroundStyle(Rv.textDim)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).offset(y: -60)
+                .background(Rv.surface)
+                .accessibilityHidden(true)
         }
     }
 }
 
-/// Uppercase outlined capsule used on the profile card.
-private struct OutlineTag: View {
+/// Small pill over the photo (distance, sample): black 60%, Caption, sentence case.
+private struct PhotoTag: View {
     let text: String
     var symbol: String? = nil
     var body: some View {
-        HStack(spacing: 6) {
-            if let symbol { Image(systemName: symbol).font(.brand(size: 12, weight: .semibold)) }
-            Text(text.uppercased()).font(.brand(size: 13, weight: .semibold)).tracking(0.8).lineLimit(1)
+        HStack(spacing: RvSpace.xs) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 12)) }
+            Text(text).rvStyle(RvType.caption).lineLimit(1)
         }
-        .padding(.horizontal, 14).padding(.vertical, 7)
-        .background(Capsule().fill(.black.opacity(0.35)))
-        .overlay(Capsule().stroke(.white.opacity(0.22)))
+        .foregroundStyle(Rv.text)
+        .padding(.horizontal, RvSpace.m).frame(height: 28)
+        .background(Capsule().fill(Rv.background.opacity(0.6)))
     }
 }
 

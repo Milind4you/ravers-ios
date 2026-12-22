@@ -55,24 +55,25 @@ private struct OTPCell: View {
     let isError: Bool
 
     private var stroke: Color {
-        if isError || active { return Rv.red }
+        if isError { return Rv.redText }
+        if active { return Rv.text }
         return digit != nil ? Rv.borderStrong : Rv.border
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: RvRadius.s)
+        let shape = RoundedRectangle(cornerRadius: RvRadius.control)
         ZStack {
             if let digit {
                 Text(String(digit))
-                    .font(RvFontFace.body(28, .medium).monospacedDigit())
+                    .rvStyle(RvType.readoutL)
                     .foregroundStyle(Rv.text)
             } else if active {
-                Rectangle().fill(Rv.red).frame(width: 14, height: 2)
+                Rectangle().fill(Rv.text).frame(width: 14, height: 2)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 64)
-        .background(shape.fill(digit != nil ? Rv.surface : Rv.surface0.opacity(0.85)))
-        .overlay(shape.stroke(stroke, lineWidth: active ? 1.5 : 1))
+        .background(shape.fill(Rv.surface1))
+        .overlay(shape.strokeBorder(stroke, lineWidth: active || isError ? 2 : 1))
         .animation(.easeOut(duration: 0.15), value: stroke)
     }
 }

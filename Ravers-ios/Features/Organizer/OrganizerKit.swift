@@ -9,7 +9,7 @@ import SwiftUI
 enum OrgTokens {
     /// Indian grouping without a currency sign: 1,23,456.
     static func number(_ n: Int) -> String { Fmt.number(n) }
-    static func unit(_ n: Int) -> String { abs(n) == 1 ? "TOKEN" : "TOKENS" }
+    static func unit(_ n: Int) -> String { abs(n) == 1 ? "Token" : "Tokens" }
     static func label(_ n: Int) -> String { "\(number(n)) \(unit(n))" }
 }
 
@@ -75,7 +75,7 @@ struct OrgSelectChip: View {
         Button(action: action) {
             Text(text).rvStyle(RvType.label).foregroundStyle(selected ? Rv.onRed : Rv.text).lineLimit(1)
                 .padding(.horizontal, 16).frame(minHeight: 40)
-                .glassEffect(selected ? RvGlass.primary : RvGlass.standard, in: Capsule())
+                .rvSelectSurface(selected, in: Capsule())
                 .frame(minHeight: RvSpace.touch).contentShape(Rectangle())
         }
         .buttonStyle(RvGlassPressStyle())
@@ -238,7 +238,7 @@ struct OrgAmountKeypad: View {
                             }
                             .foregroundStyle(key == "C" ? Rv.textMuted : Rv.text)
                             .frame(maxWidth: .infinity, minHeight: 60)
-                            .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.m))
+                            .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.m))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(RvGlassPressStyle())

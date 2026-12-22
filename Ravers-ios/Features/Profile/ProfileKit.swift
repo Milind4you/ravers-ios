@@ -32,7 +32,7 @@ struct ProfileAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().stroke(Rv.red.opacity(0.7), lineWidth: 1.5))
+        .overlay(Circle().strokeBorder(Rv.hairline12, lineWidth: 1))
         .accessibilityElement()
         .accessibilityLabel(photo != nil ? "Profile photo" : "Profile monogram")
     }
@@ -85,8 +85,8 @@ struct ProfileMenuRow: View {
                         .frame(width: 24)
                 }
                 VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                    Text(title).rvStyle(RvType.titleS).foregroundStyle(tint)
-                    if let subtitle { Text(subtitle).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted) }
+                    Text(title).rvStyle(RvType.body).foregroundStyle(tint)
+                    if let subtitle { Text(subtitle).rvStyle(RvType.caption).foregroundStyle(Rv.textDim) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let trailing { ProfileChevron(symbol: trailing) }
@@ -123,8 +123,8 @@ struct ProfileDisclosure<Content: View>: View {
                         Image(systemName: symbol).font(.system(size: 17)).foregroundStyle(Rv.text).frame(width: 24)
                     }
                     VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                        Text(title).rvStyle(RvType.titleS).foregroundStyle(Rv.text).multilineTextAlignment(.leading)
-                        if let subtitle { Text(subtitle).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted) }
+                        Text(title).rvStyle(RvType.body).foregroundStyle(Rv.text).multilineTextAlignment(.leading)
+                        if let subtitle { Text(subtitle).rvStyle(RvType.caption).foregroundStyle(Rv.textDim) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Rv.textDim)
@@ -216,7 +216,7 @@ struct ProfileField: View {
             }
             .padding(.horizontal, RvSpace.l).padding(.vertical, RvSpace.m)
             .frame(minHeight: multiline ? 108 : 52, alignment: multiline ? .topLeading : .leading)
-            .glassEffect(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
+            .rvFlatGlass(RvGlass.standard, in: RoundedRectangle(cornerRadius: RvRadius.s, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: RvRadius.s)
                 .stroke(error != nil ? Rv.red : (focused ? Rv.borderStrong : Rv.border)))
             .animation(.easeOut(duration: 0.15), value: focused)
@@ -243,7 +243,7 @@ struct ProfileSelectChip: View {
             Text(text).rvStyle(RvType.label).foregroundStyle(selected ? Rv.onRed : Rv.text).lineLimit(1)
                 .padding(.horizontal, 16)
                 .frame(minHeight: 40)
-                .glassEffect(selected ? RvGlass.primary : RvGlass.standard, in: Capsule())
+                .rvSelectSurface(selected, in: Capsule())
                 .frame(minHeight: RvSpace.touch)
                 .contentShape(Rectangle())
         }
@@ -362,7 +362,7 @@ struct ProfileIntroCard: View {
             } else if let eyebrow {
                 Eyebrow(eyebrow, color: Rv.red).padding(.bottom, RvSpace.s)
             }
-            Text(title.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text)
+            Text(title).rvStyle(RvType.displayS).foregroundStyle(Rv.text)
             Text(message).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.xs)
                 .fixedSize(horizontal: false, vertical: true)
         }

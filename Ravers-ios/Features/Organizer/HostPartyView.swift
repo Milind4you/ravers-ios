@@ -138,11 +138,11 @@ struct HostPartyView: View {
         }
 
         section("Tickets") {
-            Text("1–6 ticket categories. The team confirms final prices before publishing.")
+            Text("1 to 6 ticket categories. The team confirms final prices before publishing.")
                 .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
             ForEach(Array(draft.tiers.enumerated()), id: \.element.id) { i, tier in tierRow(i, tier) }
             if draft.tiers.count < HostPartyLimits.tierCount.upperBound {
-                RvButton("ADD TICKET CATEGORY", variant: .ghost, enabled: !busy, symbol: "plus", height: 48) {
+                RvButton("Add ticket category", variant: .ghost, enabled: !busy, symbol: "plus", height: 48) {
                     draft.tiers.append(.init())
                 }
             }
@@ -164,7 +164,7 @@ struct HostPartyView: View {
         }
 
         VStack(spacing: RvSpace.m) {
-            RvButton(sending ? "SENDING" : "SEND FOR REVIEW", enabled: !busy, loading: sending, symbol: "paperplane") { submit() }
+            RvButton(sending ? "Sending" : "Send for review", enabled: !busy, loading: sending, symbol: "paperplane") { submit() }
             if showProblems { ProfileProblemList(title: "To send", problems: problems) }
             Text("Nothing is public until the RAVERS.IN team publishes it.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -316,13 +316,13 @@ struct HostPartyView: View {
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 34)).foregroundStyle(Rv.success)
                     .padding(.bottom, RvSpace.m).accessibilityHidden(true)
                 Eyebrow("Request sent", color: Rv.success)
-                Text(name.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text).padding(.top, RvSpace.xs)
+                Text(name).rvStyle(RvType.displayS).foregroundStyle(Rv.text).padding(.top, RvSpace.xs)
                 Text("The RAVERS.IN team will review it and you'll see the status change here. Once it's published, it shows in Organizer with its takings.")
                     .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.s)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            RvButton("SEE MY REQUESTS", symbol: "list.bullet", height: 52) { tab = .mine }
-            RvButton("HOST ANOTHER PARTY", variant: .secondary, height: 48) { sentName = nil }
+            RvButton("See my requests", symbol: "list.bullet", height: 52) { tab = .mine }
+            RvButton("Host another party", variant: .secondary, height: 48) { sentName = nil }
         }
     }
 
@@ -338,7 +338,7 @@ struct HostPartyView: View {
                          message: "Parties you send for review show here with their status.",
                          actionTitle: "Host a Party", onAction: { tab = .new })
         } else {
-            if let requestsError { RvBanner(message: "Couldn't refresh. \(requestsError)", actionTitle: "RETRY") { Task { await loadRequests() } } }
+            if let requestsError { RvBanner(message: "Couldn't refresh. \(requestsError)", actionTitle: "Retry") { Task { await loadRequests() } } }
             Text("Updates live. Pull down to refresh.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
             ForEach(requests) { request in
                 let party = request.partyID.flatMap { pid in organizer.parties.first { $0.eventRef == pid } }
@@ -445,7 +445,7 @@ private struct MyRequestCard: View {
                     .accessibilityElement(children: .combine)
                 }
                 if let onManage {
-                    RvButton("MANAGE PARTY & RECEIVERS", symbol: "person.badge.plus", height: 48, action: onManage)
+                    RvButton("Manage party & receivers", symbol: "person.badge.plus", height: 48, action: onManage)
                         .padding(.top, RvSpace.xs)
                 }
             }

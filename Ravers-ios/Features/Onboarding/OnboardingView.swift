@@ -84,7 +84,7 @@ struct OnboardingView: View {
                 .foregroundStyle(Rv.textMuted)
                 .padding(.horizontal, RvSpace.l)
                 .frame(minHeight: 36)
-                .glassEffect(RvGlass.standard, in: Capsule())
+                .rvFlatGlass(RvGlass.standard, in: Capsule())
                 .opacity(current < pageCount - 1 ? 1 : 0)
                 .animation(.easeInOut(duration: 0.2), value: current)
                 .accessibilityHidden(current == pageCount - 1)
@@ -106,7 +106,7 @@ struct OnboardingView: View {
             .accessibilityElement()
             .accessibilityLabel("Page \(current + 1) of \(pageCount)")
 
-            PrimaryButton(title: current < pageCount - 1 ? "NEXT" : "GET STARTED") {
+            PrimaryButton(title: current < pageCount - 1 ? "Next" : "Get started") {
                 if current < pageCount - 1 {
                     withAnimation(.smooth(duration: 0.45)) { page = current + 1 }
                 } else {
@@ -227,9 +227,9 @@ private struct TicketFanHero: View {
     @State private var dealt = false
 
     private let tickets: [(image: String, title: String, when: String, price: String)] = [
-        ("party-2", "WAREHOUSE 09", "FRI · 10 PM", "₹999"),
-        ("party-1", "DEEP SIGNAL", "SAT · 9 PM", "₹1,499"),
-        ("party-3", "NIGHT SHIFT", "SUN · 6 PM", "₹799"),
+        ("party-2", "Warehouse 09", "Fri · 10 PM", "₹999"),
+        ("party-1", "Deep signal", "Sat · 9 PM", "₹1,499"),
+        ("party-3", "Night shift", "Sun · 6 PM", "₹799"),
     ]
 
     var body: some View {
@@ -392,7 +392,7 @@ private struct TypingSearchPill: View {
         }
         .padding(.horizontal, RvSpace.l)
         .frame(width: 250, height: 44)
-        .glassEffect(RvGlass.standard, in: Capsule())
+        .rvFlatGlass(RvGlass.standard, in: Capsule())
         .task(id: active) {
             if reduced { typed = examples[0]; return }
             guard active else { return }
@@ -432,7 +432,7 @@ private struct FloatingChip: View {
         .rvStyle(RvType.label)
         .padding(.horizontal, RvSpace.m)
         .frame(height: 34)
-        .glassEffect(RvGlass.standard, in: Capsule())
+        .rvFlatGlass(RvGlass.standard, in: Capsule())
 
         if reduced || !active {
             chip
@@ -518,7 +518,7 @@ private struct OrbitNode: View {
         .rvStyle(RvType.label)
         .padding(.horizontal, RvSpace.m)
         .frame(height: 34)
-        .glassEffect(RvGlass.standard, in: Capsule())
+        .rvFlatGlass(RvGlass.standard, in: Capsule())
         .offset(x: x, y: y)
         .scaleEffect(shown ? 1 : 0.2)
         .opacity(shown ? 1 : 0)
@@ -545,7 +545,7 @@ private struct CrewCore: View {
             }
             HStack(spacing: 6) {
                 Circle().fill(Rv.success).frame(width: 7, height: 7)
-                Text("LIVE").rvStyle(RvType.monoS).foregroundStyle(Rv.text)
+                Text("Live").rvStyle(RvType.monoS).foregroundStyle(Rv.text)
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(Color.black.opacity(0.5), in: Capsule())
@@ -561,7 +561,7 @@ private struct PulseRings: View {
             ForEach(0..<3, id: \.self) { i in
                 if active {
                     Circle()
-                        .stroke(Rv.red.opacity(0.5), lineWidth: 1.5)
+                        .stroke(Rv.hairline14, lineWidth: 1.5)
                         .frame(width: 120, height: 120)
                         .phaseAnimator([false, true]) { view, out in
                             view.scaleEffect(out ? 2.3 : 0.9).opacity(out ? 0 : 0.9)

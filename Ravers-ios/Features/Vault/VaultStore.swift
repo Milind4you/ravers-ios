@@ -74,7 +74,11 @@ struct Ticket: Identifiable, Codable, Hashable {
     var paymentMethodID: UUID? = nil
     /// When the door checked this pass in (status Used).
     var usedAt: String? = nil
+    /// GST the server adds on top of `total`.
+    var gst: Int? = nil
 
+    /// What the server charges for this booking, GST included.
+    var payable: Int { total + (gst ?? 0) }
     /// "ADMITS 3 PEOPLE": how many people this pass's QR lets in.
     var admitsLabel: String { quantity == 1 ? "ADMITS 1 PERSON" : "ADMITS \(quantity) PEOPLE" }
     var isActive: Bool { paymentStatus == "paid" && status == "Confirmed" }
@@ -84,7 +88,7 @@ struct Ticket: Identifiable, Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case id, event, tier, quantity, total, status, code
         case paymentStatus = "payment_status", bookedAt = "booked_at"
-        case paymentMethod = "payment_method", paymentMethodID = "payment_method_id", usedAt = "used_at"
+        case paymentMethod = "payment_method", paymentMethodID = "payment_method_id", usedAt = "used_at", gst
     }
 }
 
@@ -99,7 +103,16 @@ struct VaultSnapshot {
 final class VaultStore {
     private(set) var items: [VaultItem] = []
     private(set) var orders: [Order] = []
-    private(set) var tickets: [Ticket] = []
+    /// Bookings as the server saved them, each with a copy of its party from the day it was booked.
+    private var bookings: [Ticket] = []
+    /// Bookings with their party as it is now (date, venue, name).
+    var tickets: [Ticket] {
+        bookings.map { booking in
+            var ticket = booking
+            ticket.event = parties.current(booking.event)
+            return ticket
+        }
+    }
     private(set) var isLoading = false
     private(set) var isSaving = false
     private(set) var loadError: String?
@@ -108,16 +121,18 @@ final class VaultStore {
     private var verifiedOrderIDs: Set<String> = []
     private let service: any CommerceServicing
     private let userID: UUID?
+    private let parties: LiveParties
     private let cache: (any PurchaseHistoryCaching)?
 
     init(userID: UUID? = nil, service: (any CommerceServicing)? = nil,
-         cache: (any PurchaseHistoryCaching)? = nil) {
+         cache: (any PurchaseHistoryCaching)? = nil, parties: LiveParties? = nil) {
         self.userID = userID
+        self.parties = parties ?? .shared
         self.service = service ?? CommerceService(userID: userID)
         self.cache = cache ?? (userID == nil ? nil : FilePurchaseHistoryCache())
         if let userID, let history = try? self.cache?.load(for: userID), history.userID == userID {
             orders = history.orders
-            tickets = history.tickets
+            bookings = history.tickets
         }
     }
 
@@ -174,7 +189,7 @@ final class VaultStore {
         }
         switch results.2 {
         case .success(let savedTickets):
-            tickets = savedTickets
+            bookings = savedTickets
             ticketsAreCurrent = true
         case .failure(let error):
             ticketsAreCurrent = false
@@ -191,7 +206,7 @@ final class VaultStore {
 
     private func saveHistory() {
         guard let userID else { return }
-        try? cache?.save(PurchaseHistory(userID: userID, orders: orders, tickets: tickets))
+        try? cache?.save(PurchaseHistory(userID: userID, orders: orders, tickets: bookings))
     }
 
     /// Optimistic cart edits: the screen changes at once, then the server saves it. Edits queue behind each
@@ -296,8 +311,8 @@ final class VaultStore {
         isSaving = true
         defer { isSaving = false }
         let ticket = try await service.bookTicket(id: id, event: event, tier: tier, quantity: quantity)
-        tickets.removeAll { $0.id == ticket.id }
-        tickets.insert(ticket, at: 0)
+        bookings.removeAll { $0.id == ticket.id }
+        bookings.insert(ticket, at: 0)
         saveHistory()
         return ticket
     }

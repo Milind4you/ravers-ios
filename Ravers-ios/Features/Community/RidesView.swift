@@ -173,20 +173,20 @@ struct RideCard: View {
     @ViewBuilder private var actions: some View {
         if ride.isMine {
             HStack(spacing: RvSpace.s) {
-                RvButton(ride.pending > 0 ? "REQUESTS · \(ride.pending)" : "MANAGE", variant: ride.pending > 0 ? .primary : .secondary,
+                RvButton(ride.pending > 0 ? "Requests · \(ride.pending)" : "Manage", variant: ride.pending > 0 ? .primary : .secondary,
                          symbol: "person.badge.clock", height: 44, action: onManage)
                 if ride.groupId != nil {
-                    RvButton("CHAT", variant: .secondary, symbol: "bubble.left.and.bubble.right.fill", height: 44, action: onChat)
+                    RvButton("Chat", variant: .secondary, symbol: "bubble.left.and.bubble.right.fill", height: 44, action: onChat)
                 }
             }
         } else {
             HStack(spacing: RvSpace.s) {
                 switch ride.myRequest {
                 case "pending":
-                    RvButton("REQUESTED · CANCEL", variant: .secondary, loading: busy, height: 44, action: onCancel)
+                    RvButton("Requested · cancel", variant: .secondary, loading: busy, height: 44, action: onCancel)
                 case "accepted":
-                    RvButton("CHAT WITH RIDE", symbol: "bubble.left.and.bubble.right.fill", height: 44, action: onChat)
-                    RvButton("LEAVE", variant: .ghost, loading: busy, height: 44, action: onCancel).frame(width: 96)
+                    RvButton("Chat with ride", symbol: "bubble.left.and.bubble.right.fill", height: 44, action: onChat)
+                    RvButton("Leave", variant: .ghost, loading: busy, height: 44, action: onCancel).frame(width: 96)
                 default:
                     RvButton(ride.seatsLeft == 0 ? "FULL" : "REQUEST A SEAT", enabled: ride.seatsLeft > 0 && ride.status == "open",
                              loading: busy, symbol: "hand.raised.fill", height: 44, action: onRequest)
@@ -242,7 +242,7 @@ struct OfferRideSheet: View {
     }
 
     var body: some View {
-        CommunitySheet(title: modes.contains(.car) ? "Offer a ride" : "Plan a trip", action: "POST", busy: busy,
+        CommunitySheet(title: modes.contains(.car) ? "Offer a ride" : "Plan a trip", action: "Post", busy: busy,
                        canSubmit: valid, error: error, onClose: { dismiss() }, onSubmit: submit) {
             PartyPickerField(selection: $party, city: city)
             VStack(alignment: .leading, spacing: RvSpace.xs) {
@@ -298,7 +298,7 @@ struct RideRequestsSheet: View {
     var body: some View {
         CommunitySheet(title: "Seat requests", action: ride.status == "open" ? "CLOSE THIS RIDE" : "REOPEN THIS RIDE",
                        busy: busy == "ride", error: error, onClose: { dismiss() }, onSubmit: toggleOpen) {
-            Text("\(ride.taken) of \(ride.seats) seats taken · \(ride.fromArea) → \(ride.venue)")
+            Text("\(ride.taken) of \(ride.seats) seats taken · \(ride.fromArea) \(ride.venue)")
                 .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
             CommunityListState(loaded: requests.loaded, isEmpty: requests.items.isEmpty, error: requests.error,
                                emptySymbol: "person.badge.clock", emptyTitle: "No requests yet",

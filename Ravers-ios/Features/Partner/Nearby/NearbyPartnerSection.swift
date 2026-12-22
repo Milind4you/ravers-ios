@@ -97,7 +97,7 @@ struct NearbyPartnerSection: View {
                 .overlay(alignment: .topLeading) {
                     HStack(spacing: 4) {
                         Circle().fill(raver.connected ? Rv.success : Rv.textDim).frame(width: 6, height: 6)
-                        Text(raver.connected ? "HERE" : "AWAY").font(.system(size: 9, weight: .bold))
+                        Text(raver.connected ? "Here" : "Away").font(.system(size: 9, weight: .bold))
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal, 7).padding(.vertical, 4)

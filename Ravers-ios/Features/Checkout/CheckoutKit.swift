@@ -13,6 +13,7 @@ let checkoutMaxWidth: CGFloat = 480
 enum CheckoutCopy {
     static let gatewayChoiceTitle = "Pay with UPI, card or netbanking"
     static let paymentProcessing = "Payment processing. We'll update it shortly."
+    static let topupStillProcessing = "Your last load is still processing. We'll update it shortly."
     static let paymentProcessingTitle = "Payment processing"
     static let paymentFailedTitle = "Payment failed"
     static let tokenPayFailedTitle = "Couldn't pay with Rave Tokens"
@@ -52,7 +53,7 @@ struct CheckoutHeader: View {
                     .disabled(!closeEnabled).opacity(closeEnabled ? 1 : 0.4)
                 VStack(alignment: .leading, spacing: RvSpace.xxs) {
                     Eyebrow(eyebrow, color: Rv.red)
-                    Text(title.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text).lineLimit(1)
+                    Text(title).rvStyle(RvType.displayS).foregroundStyle(Rv.text).lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
                 }
                 Spacer(minLength: 0)
@@ -140,14 +141,14 @@ struct CheckoutSummaryStrip: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: RvSpace.xs) {
                 Text(product.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
-                Text([size.map { "SIZE \($0)" }, "QTY \(quantity)"].compactMap { $0 }.joined(separator: " · "))
+                Text([size.map { "Size \($0)" }, "QTY \(quantity)"].compactMap { $0 }.joined(separator: " · "))
                     .rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted)
             }
             Spacer(minLength: 0)
             PriceText(amount: product.price * quantity)
         }
         .padding(RvSpace.m)
-        .glassEffect(.regular, in: shape)
+        .rvFlatGlass(.regular, in: shape)
         .accessibilityElement(children: .combine)
     }
 }
@@ -201,7 +202,7 @@ struct CheckoutChoiceRow<Content: View>: View {
             }
             .padding(.horizontal, RvSpace.l).padding(.vertical, RvSpace.m)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .glassEffect(selected ? .regular.tint(Rv.red.opacity(0.28)).interactive() : RvGlass.standard, in: shape)
+            .rvSelectSurface(selected, in: shape)
             .overlay(shape.stroke(selected ? Rv.red.opacity(0.7) : .clear))
             .contentShape(shape)
             .animation(.easeOut(duration: 0.12), value: selected)
@@ -243,7 +244,7 @@ struct CheckoutSegmentedPicker: View {
                         .frame(maxWidth: .infinity, minHeight: RvSpace.touch)
                         .background {
                             if isSelected {
-                                indicator.fill(Rv.redTint).overlay(indicator.stroke(Rv.red.opacity(0.55)))
+                                indicator.fill(Rv.redTint).overlay(indicator.stroke(Rv.hairline14))
                                     .matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
@@ -346,7 +347,7 @@ struct CheckoutConfirmedLayout<Card: View, Extra: View>: View {
             Spacer(minLength: 0)
             Image(systemName: symbol).font(.system(size: 38, weight: .semibold)).foregroundStyle(Rv.red)
                 .frame(width: 88, height: 88)
-                .background(Circle().fill(Rv.redTint)).overlay(Circle().stroke(Rv.red.opacity(0.4)))
+                .background(Circle().fill(Rv.redTint)).overlay(Circle().stroke(Rv.hairline14))
                 .accessibilityHidden(true)
             VStack(spacing: RvSpace.s) {
                 Eyebrow(eyebrow, color: Rv.red)
@@ -507,13 +508,13 @@ struct TestPaymentGateway: View {
                             PriceText(amount: amount, style: RvType.displayL)
                             Text("Payments are simulated until a gateway is connected. Tapping Pay approves this instantly and charges nothing.")
                                 .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
-                            RvButton("PAY \(Fmt.rupees(amount))", symbol: "lock.fill", action: onPay)
+                            RvButton("Pay \(Fmt.rupees(amount))", symbol: "lock.fill", action: onPay)
                             RvButton("Cancel", variant: .ghost, height: 48, action: onCancel)
                         }
                     case .processing:
                         VStack(spacing: RvSpace.l) {
                             RvLoader(barWidth: 5, height: 36)
-                            Text("PROCESSING PAYMENT…").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
+                            Text("Processing payment…").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
                             Text("Don't close the app.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textDim)
                         }
                     case .approved:
@@ -523,7 +524,7 @@ struct TestPaymentGateway: View {
                                 .background(Circle().fill(Rv.success.opacity(0.14)))
                                 .overlay(Circle().stroke(Rv.success.opacity(0.5)))
                                 .accessibilityHidden(true)
-                            Text("PAYMENT APPROVED").rvStyle(RvType.displayS).foregroundStyle(Rv.text)
+                            Text("Payment approved").rvStyle(RvType.displayS).foregroundStyle(Rv.text)
                             Text("Test payment · no money charged").rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
                         }
                     }

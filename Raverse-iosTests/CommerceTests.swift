@@ -10,10 +10,10 @@ struct CommerceTests {
         #expect(ok.expected == 7)
         let used = try JSONDecoder().decode(CheckInReply.self, from: Data(#"{"ok":false,"code":"ALREADY_USED","quantity":2,"pass":"GA"}"#.utf8))
         guard case let .refuse(title, detail) = CheckInLook(used) else { Issue.record("expected refuse"); return }
-        #expect(title == "ALREADY USED")
+        #expect(title == "Already used")
         #expect(detail?.contains("admits 2 people") == true)
-        #expect(CheckInLook(CheckInReply(ok: false, code: "NOT_PAID")) == .refuse(title: "NOT PAID", detail: "This booking hasn't been paid. Don't let them in on it."))
-        #expect(CheckInLook.people(1) == "1 PERSON")
+        #expect(CheckInLook(CheckInReply(ok: false, code: "NOT_PAID")) == .refuse(title: "Not paid", detail: "This booking hasn't been paid. Don't let them in on it."))
+        #expect(CheckInLook.people(1) == "1 person")
     }
 
     @Test func aBookingHoldsUpToTenPassesOrWhatIsLeft() async throws {
@@ -135,10 +135,11 @@ struct CommerceTests {
         try await firstRun.add(product(), size: nil)
         let order = try await firstRun.placeOrder(id: UUID(), items: firstRun.items, address: address,
                                                   paymentMethod: "card", fromVault: false)
+        service.snapshot.orders[0].paymentStatus = "paid"
         service.failTicketLoad = true
         let restarted = VaultStore(service: service)
         await restarted.load()
-        #expect(restarted.orders == [order])
+        #expect(restarted.orders.map(\.id) == [order.id])
         #expect(restarted.ordersAreCurrent)
         #expect(restarted.hasPartnerAccess)
         #expect(restarted.loadError?.contains("Passes:") == true)
@@ -194,7 +195,8 @@ struct CommerceTests {
         #expect(!restarted.hasPartnerAccess)
         service.snapshot.orders = [order]
         await restarted.load()
-        #expect(restarted.hasPartnerAccess)
+        // Only a paid order unlocks Partner; a pending one never does.
+        #expect(restarted.hasPartnerAccess == (paymentStatus == "paid"))
     }
 
     @Test func failedOrderDoesNotUnlockPartner() async {
@@ -218,6 +220,9 @@ struct CommerceTests {
         try await store.add(product(), size: nil)
         _ = try await store.placeOrder(id: UUID(), items: store.items, address: address,
                                        paymentMethod: "upi", fromVault: false)
+        #expect(!store.hasPartnerAccess)
+        service.snapshot.orders[0].paymentStatus = "paid"
+        await store.load()
         #expect(store.hasPartnerAccess)
         if scenario == "cancelled" {
             service.snapshot.orders[0].status = "Cancelled"
@@ -299,11 +304,14 @@ struct CommerceTests {
         #expect(order.total == 5000)
         #expect(store.items.isEmpty)
         #expect(order.paymentStatus == "pending")
-        #expect(store.hasPartnerAccess)
+        #expect(!store.hasPartnerAccess)
         let restored = VaultStore(service: service)
         await restored.load()
         #expect(restored.orders == [order])
         #expect(restored.items.isEmpty)
+        #expect(!restored.hasPartnerAccess)
+        service.snapshot.orders[0].paymentStatus = "paid"
+        await restored.load()
         #expect(restored.hasPartnerAccess)
     }
 
@@ -316,7 +324,7 @@ struct CommerceTests {
                                        paymentMethod: "card", fromVault: false)
         #expect(store.items == items)
         #expect(service.snapshot.items == items)
-        #expect(store.hasPartnerAccess)
+        #expect(!store.hasPartnerAccess)
     }
 
     @Test func lostOrderResponseCanRetryWithoutDuplicatingTheOrder() async throws {
@@ -340,6 +348,9 @@ struct CommerceTests {
         #expect(store.orders == [order])
         #expect(service.snapshot.orders.count == 1)
         #expect(store.items.isEmpty)
+        #expect(!store.hasPartnerAccess)
+        service.snapshot.orders[0].paymentStatus = "paid"
+        await store.load()
         #expect(store.hasPartnerAccess)
     }
 

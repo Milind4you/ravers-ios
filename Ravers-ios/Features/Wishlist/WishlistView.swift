@@ -17,7 +17,7 @@ struct WishlistView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 RvTopBar("Wishlist", onBack: { dismiss() }) {
-                    Text(String(format: "%02d SAVED", wishlist.count))
+                    Text(String(format: "%02d saved", wishlist.count))
                         .rvStyle(RvType.monoS).foregroundStyle(Rv.red)
                         .padding(.trailing, RvSpace.xs)
                         .accessibilityLabel("\(wishlist.count) saved")
@@ -26,7 +26,7 @@ struct WishlistView: View {
                 if wishlist.products.isEmpty {
                     RvEmptyState(symbol: "heart", title: "Nothing saved yet",
                                  message: "Tap the heart on any piece to keep it here for later.",
-                                 actionTitle: "BROWSE THE STORE") { dismiss() }
+                                 actionTitle: "Browse the store") { dismiss() }
                         .padding(.top, RvSpace.xxxl)
                     Spacer(minLength: 0)
                 } else {

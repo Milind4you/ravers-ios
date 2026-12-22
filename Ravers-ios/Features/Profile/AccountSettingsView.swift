@@ -9,6 +9,7 @@ struct AccountSettingsView: View {
     @Environment(ProfileViewModel.self) private var model
     @Environment(AuthViewModel.self) private var auth
     @State private var showEditor = false
+    @State private var showOffline = false
     @State private var editingMethod: PaymentMethod?
     @State private var removingMethod: PaymentMethod?
     @State private var confirmDelete = false
@@ -31,7 +32,7 @@ struct AccountSettingsView: View {
                     showEditor = true
                 }
                 if let error = payments.errorMessage {
-                    RvBanner(message: error, actionTitle: "RETRY", onAction: { Task { await payments.load() } })
+                    RvBanner(message: error, actionTitle: "Retry", onAction: { Task { await payments.load() } })
                 }
                 if payments.methods.isEmpty && payments.isLoading {
                     RvSkeleton().frame(height: 64)
@@ -61,6 +62,9 @@ struct AccountSettingsView: View {
                     ProfileMenuRow(symbol: "person.text.rectangle", title: "Personal details",
                                    subtitle: "Name, handle, email, phone and photos", action: onEditProfile)
                     ProfileMenuDivider()
+                    ProfileMenuRow(symbol: "dot.radiowaves.left.and.right", title: "Offline chat",
+                                   subtitle: "Group chat over Bluetooth, and your phones") { showOffline = true }
+                    ProfileMenuDivider()
                     ProfileMenuRow(symbol: "arrow.down.circle", title: "Download my data",
                                    subtitle: "Email us to request a copy of your data") {
                         ProfileSupport.open(
@@ -81,6 +85,7 @@ struct AccountSettingsView: View {
             }
         }
         .task { await payments.load() }
+        .navigationDestination(isPresented: $showOffline) { OfflineChatView() }
         .sheet(isPresented: $showEditor) {
             PaymentPreferenceEditor(method: editingMethod).presentationDetents([.large])
         }

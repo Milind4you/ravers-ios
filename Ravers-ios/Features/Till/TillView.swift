@@ -67,7 +67,7 @@ struct TillView: View {
     private func assignmentCard(_ a: StaffAssignment) -> some View {
         RvCard {
             HStack {
-                Text(a.title.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.text)
+                Text(a.title).rvStyle(RvType.displayS).foregroundStyle(Rv.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 RvChip(a.role.uppercased())
             }
@@ -99,7 +99,7 @@ struct TillView: View {
                 HStack(spacing: RvSpace.s) {
                     Eyebrow(s.event.name).frame(maxWidth: .infinity, alignment: .leading)
                     RvChip(s.role.uppercased())
-                    TextAction("SWITCH", color: Rv.textMuted) { confirmSwitch = true }
+                    TextAction("Switch", color: Rv.textMuted) { confirmSwitch = true }
                 }
                 .padding(.horizontal, RvSpace.gutter)
                 if s.event.status != "open" {
@@ -204,7 +204,7 @@ struct TillView: View {
                         setQuantity(item, q - 1)
                     } label: {
                         Image(systemName: "minus").font(.system(size: 14, weight: .bold)).foregroundStyle(Rv.text)
-                            .frame(width: 32, height: 32).glassEffect(RvGlass.standard, in: Circle())
+                            .frame(width: 32, height: 32).rvFlatGlass(RvGlass.standard, in: Circle())
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(RvGlassPressStyle())
@@ -237,10 +237,10 @@ struct TillView: View {
                 }
                 Spacer()
                 if total > 0 && !store.hasUnresolvedOrder {
-                    TextAction("CLEAR", color: Rv.textMuted) { if store.newOrder() { cart = [:]; customText = "" } }
+                    TextAction("Clear", color: Rv.textMuted) { if store.newOrder() { cart = [:]; customText = "" } }
                 }
             }
-            RvButton("SCAN TO CHARGE \(Fmt.rupees(total))", enabled: total > 0 && open, symbol: "qrcode") { charging = true }
+            RvButton("Scan to charge \(Fmt.rupees(total))", enabled: total > 0 && open, symbol: "qrcode") { charging = true }
         }
         .padding(RvSpace.gutter)
         .background(Rv.surface.ignoresSafeArea(edges: .bottom))
@@ -269,13 +269,13 @@ struct TillView: View {
                 HStack {
                     CircleIconButton("xmark", label: "Close scanner", background: .black.opacity(0.45)) { closeCharge() }
                     Spacer()
-                    Text("CHARGE \(Fmt.rupees(total))").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
+                    Text("Charge \(Fmt.rupees(total))").rvStyle(RvType.titleM).foregroundStyle(Rv.text)
                 }
                 .padding(RvSpace.gutter)
             case .processing:
                 VStack(spacing: RvSpace.l) {
                     RvLoader(barWidth: 5, height: 36)
-                    Text("CHECKING PAYMENT…").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
+                    Text("Checking payment…").rvStyle(RvType.eyebrow).foregroundStyle(Rv.text)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             default:
@@ -297,7 +297,7 @@ struct TillView: View {
                 .background(Circle().fill(tint.opacity(0.14))).overlay(Circle().stroke(tint.opacity(0.6), lineWidth: 2))
             if let approved {
                 Text(Fmt.rupees(approved.amount)).rvStyle(RvType.displayXL).foregroundStyle(Rv.text)
-                Text(state.message.uppercased()).rvStyle(RvType.displayS).foregroundStyle(Rv.success).multilineTextAlignment(.center)
+                Text(state.message).rvStyle(RvType.displayS).foregroundStyle(Rv.success).multilineTextAlignment(.center)
                 if let balance = approved.balance {
                     Text("Customer's balance: \(Fmt.rupees(balance))").rvStyle(RvType.mono).foregroundStyle(Rv.textMuted)
                 }
@@ -307,12 +307,12 @@ struct TillView: View {
             }
             Spacer()
             if state.canRetry {
-                RvButton("RETRY", symbol: "arrow.clockwise") { Task { await store.retry() } }
+                RvButton("Retry", symbol: "arrow.clockwise") { Task { await store.retry() } }
             }
             if !ok {
-                RvButton("SCAN AGAIN", variant: .secondary) { store.dismissResult() }
+                RvButton("Scan again", variant: .secondary) { store.dismissResult() }
             }
-            RvButton(ok ? "NEXT ORDER" : "BACK TO ORDER", variant: ok ? .primary : .ghost) { closeCharge() }
+            RvButton(ok ? "Next order" : "Back to order", variant: ok ? .primary : .ghost) { closeCharge() }
         }
         .padding(RvSpace.gutter)
         .accessibilityElement(children: .contain)
@@ -384,7 +384,7 @@ private struct PaymentsScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            if store.isOrganizer, let wid = p.wallet_id { TextAction("BLOCK", color: Rv.textMuted) { blocking = wid } }
+            if store.isOrganizer, let wid = p.wallet_id { TextAction("Block", color: Rv.textMuted) { blocking = wid } }
             if store.isSupervisor && p.status == "posted" { TextAction("REFUND") { refunding = p } }
         }
         .padding(.vertical, RvSpace.m)
@@ -420,7 +420,7 @@ private struct RefundScreen: View {
                             }
                         if let message { Text(message).rvStyle(RvType.bodyS).foregroundStyle(Rv.redText) }
                     }
-                    RvButton("REFUND \(Fmt.rupees(payment.amount))", variant: .destructive, enabled: pin.count >= 4, loading: store.busy) {
+                    RvButton("Refund \(Fmt.rupees(payment.amount))", variant: .destructive, enabled: pin.count >= 4, loading: store.busy) {
                         Task {
                             if let m = await store.refund(paymentID: payment.payment_id, pin: pin, reason: "refund at till") {
                                 message = m
@@ -521,11 +521,11 @@ private struct OrganizerToolsScreen: View {
                         RvLoader()
                     }
                     SectionHeader("Safety")
-                    RvButton("BLOCK A WALLET (SCAN ITS CODE)", variant: .secondary, symbol: "lock.fill") { scanToBlock = true }
+                    RvButton("Block a wallet (scan its code)", variant: .secondary, symbol: "lock.fill") { scanToBlock = true }
                     SectionHeader("End of event")
                     Text("Closing the event stops all payments. Tokens attendees didn't spend expire. You can close it once the event has ended.")
                         .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                    RvButton("CLOSE EVENT", variant: .destructive, loading: closing) { confirmClose = true }
+                    RvButton("Close event", variant: .destructive, loading: closing) { confirmClose = true }
                 }
                 .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.xl)
             }

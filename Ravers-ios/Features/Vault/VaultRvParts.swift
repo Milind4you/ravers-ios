@@ -11,8 +11,8 @@ import UIKit
 
 enum RaveTokens {
     static let name = "Rave Tokens"
-    static let unit = "TOKENS"
-    static let wallet = "RAVE TOKENS"
+    static let unit = "Tokens"
+    static let wallet = "Rave tokens"
     static let rateNote = "1 Rave Token = ₹1"
     static let expiryNote = "Your Rave Tokens stay valid for 1 year after your last load."
     static let loadNotice = "Rave Tokens can be used at any RAVERS.IN party and in the store. They stay valid for 1 year after your last load and are not refundable."
@@ -20,7 +20,7 @@ enum RaveTokens {
 
     /// Indian grouping without a currency sign: 1,23,456.
     static func number(_ amount: Int) -> String { (amount < 0 ? "-" : "") + Fmt.number(abs(amount)) }
-    static func unit(_ amount: Int) -> String { abs(amount) == 1 ? "TOKEN" : unit }
+    static func unit(_ amount: Int) -> String { abs(amount) == 1 ? "Token" : unit }
     /// "1,400 TOKENS" (singular "1 TOKEN").
     static func label(_ amount: Int) -> String { "\(number(amount)) \(unit(amount))" }
 }
@@ -229,7 +229,7 @@ struct VaultSegmentedPicker: View {
                 if isSelected {
                     RoundedRectangle(cornerRadius: RvRadius.m - RvSpace.xs)
                         .fill(Rv.redTint)
-                        .overlay(RoundedRectangle(cornerRadius: RvRadius.m - RvSpace.xs).strokeBorder(Rv.red.opacity(0.55)))
+                        .overlay(RoundedRectangle(cornerRadius: RvRadius.m - RvSpace.xs).strokeBorder(Rv.hairline14))
                         .matchedGeometryEffect(id: "segment", in: ns)
                 }
             }

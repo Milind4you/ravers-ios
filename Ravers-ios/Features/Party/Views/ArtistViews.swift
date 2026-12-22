@@ -71,10 +71,10 @@ struct ArtistOfWeekCard: View {
                 LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.92), location: 1)],
                                startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("ARTIST OF THE WEEK")
+                    Text("Artist of the week")
                         .font(.brand(size: 10, weight: .semibold)).tracking(1.5)
                         .foregroundStyle(Color.rvTextMuted)
-                    Text(dj.name.uppercased())
+                    Text(dj.name)
                         .font(.brand(size: 25, weight: .black)).foregroundStyle(Color.rvText)
                         .lineLimit(1).minimumScaleFactor(0.6)
                     Text("\(info.sound)  •  \(info.origin)")
@@ -83,7 +83,7 @@ struct ArtistOfWeekCard: View {
                         if bookingOpen {
                             HStack(spacing: 6) {
                                 Circle().fill(Color.rvRed).frame(width: 4, height: 4)
-                                Text("BOOKING OPEN").font(.brand(size: 11, weight: .bold)).tracking(0.5)
+                                Text("Booking open").font(.brand(size: 11, weight: .bold)).tracking(0.5)
                                     .lineLimit(1).minimumScaleFactor(0.7)
                             }
                             .foregroundStyle(Color.rvText)
@@ -109,7 +109,7 @@ struct ArtistOfWeekCard: View {
             }
             .overlay(alignment: .topLeading) {
                 if info.isNew {
-                    Text("NEW").font(.brand(size: 12, weight: .black)).foregroundStyle(.white)
+                    Text("New").font(.brand(size: 12, weight: .black)).foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(Capsule().fill(Color.rvRed))
                         .shadow(color: .rvRed.opacity(0.6), radius: 6)
@@ -170,7 +170,7 @@ struct TrendingDjRow: View {
                         Button { onOpen(dj) } label: {
                             VStack(spacing: 8) {
                                 ArtistCircle(dj: dj, size: 78)
-                                Text(dj.name.uppercased()).font(.brand(size: 13, weight: .semibold))
+                                Text(dj.name).font(.brand(size: 13, weight: .semibold))
                                     .foregroundStyle(Color.rvText).lineLimit(1)
                                 Text(ArtistCatalog.info(for: dj).sound).font(.brand(size: 11))
                                     .foregroundStyle(Color.rvTextDim).lineLimit(1)
@@ -229,7 +229,7 @@ struct AllArtistsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.rvBorder))
                 .padding(.bottom, 6)
-            Text(dj.name.uppercased()).font(.brand(size: 15, weight: .bold)).foregroundStyle(Color.rvText).lineLimit(1)
+            Text(dj.name).font(.brand(size: 15, weight: .bold)).foregroundStyle(Color.rvText).lineLimit(1)
             Text(info.sound).font(.brand(size: 13)).foregroundStyle(Color.rvTextMuted).lineLimit(1)
             if let next = dj.parties.first?.first?.event {
                 Text("Next: \(Self.day.string(from: next.date)) · \(next.city)")
@@ -248,12 +248,12 @@ enum ArtistPreviewData {
         Event(id: "e1", name: "VOID FREQUENCY", venue: "Warehouse 7, Peenya Industrial Area", city: "Bengaluru",
               distanceKm: nil, date: .now.addingTimeInterval(86400 * 3), genres: ["Techno"], fromPrice: 799,
               imageName: "party-1", passes: [Pass(id: "p1", name: "Phase 1", detail: nil, price: 799, remaining: 20)],
-              lineup: [LineupSlot(time: "21:00", artist: "NULLPOINT"),
+              lineup: [LineupSlot(time: "21:00", artist: "Nullpoint"),
                        LineupSlot(time: "03:00", artist: "ARKA b2b NULLPOINT", isHeadline: true)]),
         Event(id: "e2", name: "BASSMENT 004", venue: "The Bunker, Lower Parel", city: "Mumbai",
               distanceKm: nil, date: .now.addingTimeInterval(86400 * 9), genres: ["Drum & Bass"], fromPrice: 899,
               imageName: "party-3", passes: [Pass(id: "p2", name: "Entry", detail: nil, price: 899, remaining: nil)],
-              lineup: [LineupSlot(time: "23:00", artist: "SUBTXT", isHeadline: true),
+              lineup: [LineupSlot(time: "23:00", artist: "Subtxt", isHeadline: true),
                        LineupSlot(time: "01:00", artist: "Kaali Hertz"),
                        LineupSlot(time: "02:30", artist: "Tremor Kaur")]),
     ]

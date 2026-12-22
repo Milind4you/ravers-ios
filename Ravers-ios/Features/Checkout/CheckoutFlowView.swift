@@ -14,7 +14,7 @@ import SwiftUI
 
 // Shipping address (name, phone, postal PII) lives in the Keychain, not UserDefaults,
 // so it survives a reinstall under the same Apple ID but is excluded from unencrypted backups.
-private enum AddressKeychain {
+enum AddressKeychain {
     private static let service = "in.ravers.checkout"
     private static let account = "last_address"
     private static let query: [String: Any] = [
@@ -156,7 +156,7 @@ private struct AddressView: View {
         CheckoutScaffold {
             CheckoutHeader(title: "Delivery address", eyebrow: "Step 1/2 · Address", step: 1, stepCount: 2, onClose: onClose)
         } bottom: {
-            RvButton("CONTINUE TO PAYMENT") {
+            RvButton("Continue to payment") {
                 if isValid {
                     onContinue()
                 } else {
@@ -206,6 +206,7 @@ private struct PaymentView: View {
     @State private var gatewayMode = GatewayConfig.mode
     /// The simulated "RAVERS.IN Pay" sheet (dummy gateway, debug builds only).
     @State private var testPhase: TestPaymentPhase?
+    @State private var askPhone = false
 
     private var total: Int { items.reduce(0) { $0 + $1.total } }
     private var tokenOption: CheckoutTokenOption? {
@@ -220,7 +221,7 @@ private struct PaymentView: View {
                            closeEnabled: !isPlacing, onClose: onClose)
         } bottom: {
             CheckoutTotalRow(label: "Total", amount: total)
-            RvButton(payingWithTokens ? "PAY \(CheckoutCopy.tokens(total)) TOKENS" : "PROCEED TO PAY · \(Fmt.rupees(total))",
+            RvButton(payingWithTokens ? "Pay \(CheckoutCopy.tokens(total)) tokens" : "Proceed to pay · \(Fmt.rupees(total))",
                      enabled: enabled, loading: isPlacing, symbol: "lock.fill") {
                 Task { await proceed() }
             }
@@ -254,6 +255,7 @@ private struct PaymentView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: testPhase)
+        .phonePrompt($askPhone) { phone in Task { await proceed(phone: phone) } }
         .task { await wallet.refresh() }
         .task { gatewayMode = await GatewayConfig.refresh() }
         .alert(errorTitle, isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -261,7 +263,8 @@ private struct PaymentView: View {
         } message: { Text(errorMessage ?? "") }
     }
 
-    private func proceed() async {
+    /// `phone`: the number the user just typed, after the server asked for one.
+    private func proceed(phone: String? = nil) async {
         guard !isPlacing, enabled else { return }
         if !payingWithTokens {
             // Card / UPI: the dummy gateway keeps the simulated sheet; Cashfree pays for real.
@@ -305,7 +308,7 @@ private struct PaymentView: View {
             return
         }
         do {
-            switch try await GatewayCheckout.payOrder(order.id) {
+            switch try await GatewayCheckout.payOrder(order.id, phone: phone) {
             case .paid:
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 var paid = order
@@ -315,6 +318,8 @@ private struct PaymentView: View {
             case .pending:
                 errorTitle = CheckoutCopy.paymentProcessingTitle
                 errorMessage = CheckoutCopy.paymentProcessing
+            case .phoneRequired:
+                askPhone = true
             case .failed(let message):
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
                 errorTitle = CheckoutCopy.paymentFailedTitle
@@ -365,18 +370,18 @@ private struct OrderConfirmedView: View {
 
     var body: some View {
         CheckoutConfirmedLayout(
-            symbol: "checkmark", eyebrow: "// Order placed", title: "ORDER PLACED",
+            symbol: "checkmark", eyebrow: "// Order placed", title: "Order placed",
             message: paidWithTokens ? "Paid with Rave Tokens. Track your items and delivery under Vault → Orders."
                 : order.paymentStatus == "paid" ? "Payment received. Track your items and delivery under Vault → Orders."
                 : "Test payment approved. No money was charged. Track your items and delivery under Vault → Orders.",
-            buttonTitle: "VIEW MY ORDERS", onDone: onFinish
+            buttonTitle: "View my orders", onDone: onFinish
         ) {
             CheckoutReceiptRow(label: "Order") {
                 Text(String(order.id.suffix(8)).uppercased()).rvStyle(RvType.mono).foregroundStyle(Rv.text).textSelection(.enabled)
             }
             RvDivider()
             CheckoutReceiptRow(label: "Payment") {
-                Text(paidWithTokens ? "PAID · \(CheckoutCopy.tokens(order.total)) TOKENS"
+                Text(paidWithTokens ? "Paid · \(CheckoutCopy.tokens(order.total)) tokens"
                      : order.paymentStatus == "paid" ? "PAID" : "TEST · APPROVED")
                     .rvStyle(RvType.monoS).foregroundStyle(Rv.success)
             }

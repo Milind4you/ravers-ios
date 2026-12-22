@@ -44,7 +44,7 @@ struct MatchMomentView: View {
                 .frame(height: 240)
                 VStack(spacing: RvSpace.s) {
                     Eyebrow("Signal locked", color: Rv.redText)
-                    Text("IT'S A MATCH").rvStyle(RvType.displayXL).foregroundStyle(Rv.text).multilineTextAlignment(.center)
+                    Text("It's a match").rvStyle(RvType.displayXL).foregroundStyle(Rv.text).multilineTextAlignment(.center)
                     Text("You and \(raver.name) both swiped right.")
                         .rvStyle(RvType.body).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
                     if let unlock { ChatUnlockLabel(date: unlock, color: open ? Rv.success : Rv.text) }
@@ -54,13 +54,13 @@ struct MatchMomentView: View {
                 .accessibilityElement(children: .combine)
                 Spacer()
                 VStack(spacing: RvSpace.s) {
-                    RvButton(open ? "SEND A MESSAGE" : "VIEW MATCH", symbol: open ? "paperplane.fill" : "lock.fill", action: onMessage)
+                    RvButton(open ? "Send a message" : "View match", symbol: open ? "paperplane.fill" : "lock.fill", action: onMessage)
                     if !open {
                         Text("Chat opens soon. We'll keep the countdown in your matches.")
                             .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     }
-                    RvButton("KEEP SWIPING", variant: .ghost, action: onDismiss)
+                    RvButton("Keep swiping", variant: .ghost, action: onDismiss)
                 }
             }
             .padding(.horizontal, RvSpace.gutter)

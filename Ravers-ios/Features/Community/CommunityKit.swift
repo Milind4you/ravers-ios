@@ -413,7 +413,7 @@ struct PostComposer: View {
     }
 
     var body: some View {
-        CommunitySheet(title: title, action: "POST", busy: busy,
+        CommunitySheet(title: title, action: "Post", busy: busy,
                        canSubmit: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.count <= 1000,
                        error: error, onClose: { dismiss() }, onSubmit: submit) {
             if allowsLostFound {
@@ -471,6 +471,10 @@ struct PostCard: View {
     let onLike: () -> Void
     let onDelete: () -> Void
     let onReport: () -> Void
+    /// Reports this one post, without blocking its author.
+    var onReportPost: (() -> Void)? = nil
+    /// Set only for moderators.
+    var onHide: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: RvSpace.m) {
@@ -480,10 +484,10 @@ struct PostCard: View {
                     Text(post.author.name).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
                     HStack(spacing: 6) {
                         Text(CommunityTime.ago(post.createdAt))
-                        if post.kind == "lost" { Text("· LOST").foregroundStyle(Rv.warning) }
-                        if post.kind == "found" { Text("· FOUND").foregroundStyle(Rv.success) }
+                        if post.kind == "lost" { Text("· Lost").foregroundStyle(Rv.warning) }
+                        if post.kind == "found" { Text("· Found").foregroundStyle(Rv.success) }
                         if post.kind == "discussion", post.category != "general" {
-                            Text("· \(post.category.uppercased())").foregroundStyle(Rv.redText)
+                            Text("· \(post.category)").foregroundStyle(Rv.redText)
                         }
                     }
                     .rvStyle(RvType.monoS).foregroundStyle(Rv.textDim)
@@ -493,8 +497,10 @@ struct PostCard: View {
                     if post.isMine {
                         Button("Delete post", systemImage: "trash", role: .destructive, action: onDelete)
                     } else {
+                        if let onReportPost { Button("Report post", systemImage: "exclamationmark.triangle", action: onReportPost) }
                         Button("Report and block \(post.author.name)", systemImage: "flag", role: .destructive, action: onReport)
                     }
+                    if let onHide { Button("Hide from the board", systemImage: "eye.slash", action: onHide) }
                 } label: {
                     Image(systemName: "ellipsis").foregroundStyle(Rv.textDim).frame(width: 36, height: 36).contentShape(Rectangle())
                 }
@@ -537,6 +543,10 @@ enum PostActions {
         }
         UISelectionFeedbackGenerator().selectionChanged()
         Task { _ = try? await CommunityService.toggleLike(post.id) }
+    }
+
+    static func remove(_ post: CommunityPost, from list: CommunityList<CommunityPost>) {
+        list.replace(list.items.filter { $0.id != post.id })
     }
 
     static func delete(_ post: CommunityPost, in list: CommunityList<CommunityPost>) {

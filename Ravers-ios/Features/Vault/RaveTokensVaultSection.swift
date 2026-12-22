@@ -36,7 +36,7 @@ struct WalletVaultSection: View {
                     if snapshot == nil || (wallet.balance <= 0 && !hasLots) {
                         RvEmptyState(symbol: "creditcard", title: "No Rave Tokens yet",
                                      message: "Load Rave Tokens once, then pay at any RAVERS.IN party and in the store, even offline.",
-                                     actionTitle: wallet.isFrozen ? nil : "LOAD TOKENS",
+                                     actionTitle: wallet.isFrozen ? nil : "Load tokens",
                                      onAction: wallet.isFrozen ? nil : { showLoad = true })
                     } else {
                         SectionHeader("Your Rave Tokens")
@@ -84,7 +84,7 @@ private struct KeySetupCard: View {
                     }
                     .accessibilityElement(children: .combine)
                     Spacer().frame(height: RvSpace.m)
-                    RvButton("SET UP", variant: .secondary, loading: working, height: 48) { setUp() }
+                    RvButton("Set up", variant: .secondary, loading: working, height: 48) { setUp() }
                 }
             }
         }
@@ -124,9 +124,9 @@ struct TokensCard: View {
         let groups = expiryGroups(wallet.snapshot?.lots ?? [])
         RvCard(radius: 28, glass: true) {
             if isReady {
-                RvChip("READY OFFLINE", background: Rv.success.opacity(0.14), color: Rv.success)
+                RvChip("Ready offline", background: Rv.success.opacity(0.14), color: Rv.success)
             } else {
-                RvChip("NOT READY", background: Rv.warning.opacity(0.14), color: Rv.warning)
+                RvChip("Not ready", background: Rv.warning.opacity(0.14), color: Rv.warning)
             }
             Spacer().frame(height: RvSpace.s)
             Eyebrow(RaveTokens.wallet)
@@ -162,8 +162,8 @@ struct TokensCard: View {
             }
             GlassEffectContainer(spacing: RvSpace.s) {
                 HStack(spacing: RvSpace.s) {
-                    RvButton("PAY", enabled: isReady, symbol: "qrcode", height: 48, action: onPay)
-                    RvButton("LOAD", variant: .secondary, enabled: !wallet.isFrozen, height: 48, action: onLoad)
+                    RvButton("Pay", enabled: isReady, symbol: "qrcode", height: 48, action: onPay)
+                    RvButton("Load", variant: .secondary, enabled: !wallet.isFrozen, height: 48, action: onLoad)
                 }
             }
             .padding(.top, RvSpace.m)

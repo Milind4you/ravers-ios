@@ -194,7 +194,8 @@ struct AuthEmailValidationTests {
         #expect(!isValid("user@"))
         #expect(!isValid("user..name@domain.com"))  // double dot
         #expect(!isValid(".user@domain.com"))        // leading dot
-        #expect(!isValid("user@domain.com "))        // trailing space (before trim)
+        #expect(!isValid("us er@domain.com"))        // space inside
+        #expect(isValid("user@domain.com "))         // keyboards add a trailing space; it is trimmed
     }
 
     @Test func overlongLocalPartIsRejected() {
