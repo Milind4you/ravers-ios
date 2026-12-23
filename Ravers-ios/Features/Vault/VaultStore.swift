@@ -78,6 +78,8 @@ struct Ticket: Identifiable, Codable, Hashable {
     /// "ADMITS 3 PEOPLE": how many people this pass's QR lets in.
     var admitsLabel: String { quantity == 1 ? "ADMITS 1 PERSON" : "ADMITS \(quantity) PEOPLE" }
     var isActive: Bool { paymentStatus == "paid" && status == "Confirmed" }
+    /// Paid at some point. An unpaid booking is an unfinished checkout and never shows in the app.
+    var wasPaid: Bool { paymentStatus == "paid" || paymentStatus == "refunded" }
     var grantsEventChat: Bool { paymentStatus == "paid" && (status == "Confirmed" || status == "Used") }
     var statusLabel: String { paymentStatus == "pending" ? "Payment pending" : status }
 
@@ -127,7 +129,7 @@ final class VaultStore {
         self.cache = cache ?? (userID == nil ? nil : FilePurchaseHistoryCache())
         if let userID, let history = try? self.cache?.load(for: userID), history.userID == userID {
             orders = history.orders
-            bookings = history.tickets
+            bookings = history.tickets.filter(\.wasPaid)
         }
     }
 
@@ -173,7 +175,7 @@ final class VaultStore {
         }
         switch results.2 {
         case .success(let savedTickets):
-            bookings = savedTickets
+            bookings = savedTickets.filter(\.wasPaid)
             ticketsAreCurrent = true
         case .failure(let error):
             ticketsAreCurrent = false
@@ -293,9 +295,15 @@ final class VaultStore {
         isSaving = true
         defer { isSaving = false }
         let ticket = try await service.bookTicket(id: id, event: event, tier: tier, quantity: quantity)
+        ticketPaid(ticket)
+        return ticket
+    }
+
+    /// The server confirmed the payment for `ticket`: it becomes a pass. Ignored while it is unpaid.
+    func ticketPaid(_ ticket: Ticket) {
+        guard ticket.wasPaid else { return }
         bookings.removeAll { $0.id == ticket.id }
         bookings.insert(ticket, at: 0)
         saveHistory()
-        return ticket
     }
 }

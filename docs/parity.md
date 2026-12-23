@@ -8,7 +8,7 @@ Goal: iOS looks and works the same. Tick each line when the iOS screen matches A
 - [ ] Fonts: Bricolage Grotesque + Geist + Geist Mono (iOS has bricolage, geist; add geist_mono)
 - [ ] Shared components from Android `core/components/` (Buttons, Cards, Components, Brand2b, Containers, Controls, States, Ticket, Pickers, Signal)
 - [ ] Bottom bar: floating icon-only capsule with waterline animation (`app/FluidTabBar.kt`, `Waterline.kt`). iOS uses system `TabView`.
-- [ ] Tab order Partner, Party, Shop, Vault, Profile; **Party is the launch tab** (iOS launches on Home and calls it "Home")
+- [x] Tab order Partner, Party, Shop, Vault, Profile; **Shop is the launch tab** on both apps, also right after signing in
 - [ ] Guest mode (`app/Guest.kt`): Party and Shop open without sign-in, everything else asks to sign in and resumes after. iOS forces sign-in first.
 - [ ] Closing sign-off block on Party, Partner, Shop; "Bring your crew" share card on Community
 

@@ -16,6 +16,7 @@ struct ProfileView: View {
     @Environment(AuthViewModel.self) private var auth
     @Environment(OrganizerStore.self) private var organizer
     @Environment(WalletStore.self) private var wallet
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
     @Environment(\.showVaultPasses) private var showVaultPasses
     @State private var path: [ProfileRoute] = []
     @State private var openTicket: Ticket?
@@ -361,6 +362,8 @@ struct ProfileView: View {
             ProfileMenuRow(symbol: "questionmark.circle", title: "Help & support", subtitle: "FAQs and how to reach us") {
                 path.append(.helpSupport)
             }
+            ProfileMenuDivider()
+            ProfileMenuRow(symbol: "sparkles", title: "App tour", subtitle: "See how everything works again") { tour?.start() }
             ProfileMenuDivider()
             ProfileMenuRow(symbol: "rectangle.portrait.and.arrow.right", title: auth.isLoading ? "Signing out…" : "Sign out",
                            trailing: nil, enabled: !auth.isLoading) { confirmSignOut = true }

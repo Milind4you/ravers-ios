@@ -217,7 +217,7 @@ private struct BookingForm: View {
             await wallet.refresh()
             var paid = booked
             paid.paymentMethod = "tokens"; paid.paymentStatus = "paid"; paid.status = "Confirmed"
-            onBooked(paid)
+            vault.ticketPaid(paid); onBooked(paid)
             await vault.load()
             return
         }
@@ -227,7 +227,7 @@ private struct BookingForm: View {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 var paid = booked
                 paid.paymentStatus = "paid"; paid.status = "Confirmed"
-                onBooked(paid)
+                vault.ticketPaid(paid); onBooked(paid)
                 await vault.load()
             case .pending:
                 errorMessage = CheckoutCopy.paymentProcessing

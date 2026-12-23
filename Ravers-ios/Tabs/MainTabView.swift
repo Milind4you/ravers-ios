@@ -32,13 +32,24 @@ extension EnvironmentValues {
 struct MainTabView: View {
     @Environment(VaultStore.self) private var vault
     @Environment(\.guestGate) private var guestGate
+    @Environment(AuthViewModel.self) private var auth: AuthViewModel?
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
+    @State private var links = DeepLinks.shared
    
-    // Party is the launch tab, as on Android.
-    @State private var selection = Tab.party
+    // Shop is the launch tab, as on Android.
+    @State private var selection = Tab.start
     @State private var requestedVaultTab: VaultView.VaultTab?
     @State private var barVisibility = TabBarVisibility()
     /// The bar shows only on a tab's first screen, as on Android.
-    private var barShown: Bool { barVisibility.rootsOnScreen.contains(selection.rawValue) }
+    private var atRoot: Bool { barVisibility.rootsOnScreen.contains(selection.rawValue) }
+    /// The tour points at the bar, so the bar stays up while it runs.
+    private var barShown: Bool { atRoot || touring }
+    private var touring: Bool { tour?.active == true }
+    /// The tour starts by itself once after the first sign-in, when nothing else is open.
+    private var tourDue: Bool {
+        guestGate == nil && tour?.due == true && atRoot && auth?.showLoginSuccess != true
+            && links.invite == nil && links.offlineGroup == nil && !PlannerStore.shared.isOpen
+    }
     private var plannerTab: PlannerTab? {
         switch selection {
         case .party: .party
@@ -48,7 +59,7 @@ struct MainTabView: View {
         }
     }
 
-    private enum Tab: Int, Hashable, CaseIterable { case partner, party, home, vault, profile }
+    private typealias Tab = AppTab
 
     private var barItems: [RvTabItem] {
         [
@@ -69,7 +80,7 @@ struct MainTabView: View {
 
     private var barSelection: Binding<Int> {
         Binding(get: { selection.rawValue }, set: { raw in
-            let tab = Tab(rawValue: raw) ?? .party
+            let tab = Tab(rawValue: raw) ?? .start
             // Signed out: only Party and Shop open; the rest asks for a sign-in.
             if let guestGate, tab != .party && tab != .home, !Self.debugOpenTabs { guestGate.ask(); return }
             selection = tab
@@ -119,6 +130,7 @@ struct MainTabView: View {
             .tag(Tab.profile)
         }
         .tint(.rvRed)
+        .accessibilityHidden(touring)
         .environment(\.tabBarVisibility, barVisibility)
         .overlay(alignment: .bottom) {
             // Slides down and fades on a pushed screen; back on the tab's first screen it returns.
@@ -127,15 +139,31 @@ struct MainTabView: View {
                 .offset(y: barShown ? 0 : RvTabBar.inset + 40)
                 .opacity(barShown ? 1 : 0)
                 .allowsHitTesting(barShown)
-                .accessibilityHidden(!barShown)
+                .accessibilityHidden(!barShown || touring)
                 .animation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.25), value: barShown)
         }
         .overlay {
             // The AI planner: the Rave bunny at the top right of Party, Shop and Vault, and the panel it opens.
             PlannerHost(tab: plannerTab, onTabRoot: barShown)
+                .accessibilityHidden(touring)
         }
         // The LIVE pay bar's clock, the "Pay · <EVENT>" quick action and the Pay screen they open.
         .livePayHost()
+        .overlay { if let tour { WalkthroughOverlay(tour: tour) } }
+        .task(id: tourDue) {
+            guard tourDue else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { tour?.start() }
+        }
+        .onChange(of: tour?.index) { old, _ in
+            // Each step opens its own section; Skip and Finish land on Shop.
+            if let step = tour?.step {
+                PlannerStore.shared.buttonHidden = [:]
+                selection = step.tab
+            } else if old != nil {
+                selection = .start
+            }
+        }
         .environment(\.jumpToTab, { jump in
             switch jump {
             case .vault(let tab): requestedVaultTab = tab; selection = .vault

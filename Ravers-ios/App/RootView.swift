@@ -87,6 +87,7 @@ private struct AuthenticatedAppView: View {
     @State private var organizer = OrganizerStore()
     @State private var wallet: WalletStore
     @State private var ageGate: AgeGateStore
+    @State private var tour: Walkthrough
     @Environment(AuthViewModel.self) private var auth
 
     private let guest: GuestGate?
@@ -94,6 +95,7 @@ private struct AuthenticatedAppView: View {
     init(userID: UUID, guest: GuestGate? = nil) {
         self.guest = guest
         _ageGate = State(initialValue: AgeGateStore(userID: userID))
+        _tour = State(initialValue: Walkthrough(userID: userID))
         _wallet = State(initialValue: WalletStore(userID: userID))
         PartyBookmarks.shared.use(userID: userID)
         if guest == nil { PendingPayments.shared.use(userID: userID) }
@@ -130,6 +132,7 @@ private struct AuthenticatedAppView: View {
             .environment(payments)
             .environment(organizer)
             .environment(wallet)
+            .environment(tour)
             .task { guard guest == nil else { return }; await wallet.refresh() }
             .task { guard guest == nil else { return }; await organizer.refreshRole() }
             .task { guard guest == nil else { return }; await profile.load() }

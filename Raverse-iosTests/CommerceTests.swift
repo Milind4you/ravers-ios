@@ -28,6 +28,30 @@ struct CommerceTests {
         #expect(bookTicketMessage("SOLD_OUT") == "Not enough passes left. Pick fewer or another pass.")
     }
 
+    /// Android UnpaidPassTest: a booking that isn't paid leaves no trace in the app.
+    @Test func unpaidBookingsNeverShow() async throws {
+        let service = CommerceStub()
+        service.ticketsArePaid = false
+        let cache = HistoryCacheStub()
+        let userID = UUID()
+        let store = VaultStore(userID: userID, service: service, cache: cache)
+        let booked = try await store.bookTicket(id: UUID(), event: event(), tier: Pass(id: "general", name: "General", price: 799))
+        #expect(store.tickets.isEmpty)
+        #expect(store.ticket(for: booked.event.id) == nil)
+        await store.load()
+        #expect(store.tickets.isEmpty)
+        #expect(cache.values[userID]?.tickets.isEmpty == true)
+        store.ticketPaid(booked)
+        #expect(store.tickets.isEmpty)
+        var paid = booked
+        paid.paymentStatus = "paid"; paid.status = "Confirmed"
+        store.ticketPaid(paid)
+        #expect(store.tickets == [paid])
+        // An old saved copy with an unpaid booking is cleaned too.
+        cache.values[userID] = PurchaseHistory(userID: userID, orders: [], tickets: [booked])
+        #expect(VaultStore(userID: userID, service: service, cache: cache).tickets.isEmpty)
+    }
+
     @Test func bookingRestoresFromServerWithoutLocalCache() async throws {
         let service = CommerceStub()
         let store = VaultStore(service: service)
@@ -363,6 +387,9 @@ private final class CommerceStub: CommerceServicing {
     var loseNextTicketResponse = false
     var failTicketLoad = false
 
+    /// Most tests are about saving, so a booking is paid at once unless a test says otherwise.
+    var ticketsArePaid = true
+
     private func checkFailure() throws {
         if shouldFail { throw CommerceError.unavailable }
     }
@@ -407,7 +434,7 @@ private final class CommerceStub: CommerceServicing {
         try checkFailure()
         if let existing = snapshot.tickets.first(where: { $0.event.id == event.id }) { return existing }
         let ticket = Ticket(id: id.uuidString, event: event, tier: tier, quantity: quantity, total: tier.price * quantity,
-                            paymentStatus: "pending", status: "Pending", bookedAt: .now)
+                            paymentStatus: ticketsArePaid ? "paid" : "pending", status: ticketsArePaid ? "Confirmed" : "Pending", bookedAt: .now)
         snapshot.tickets.insert(ticket, at: 0)
         if loseNextTicketResponse {
             loseNextTicketResponse = false
