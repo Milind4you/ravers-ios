@@ -25,7 +25,7 @@ struct TourStep: Equatable {
         .init(tab: .home, spot: .none, title: "Welcome to RAVERS.IN", body: "Take a quick look around. It takes about a minute, and you can skip it any time."),
         .init(tab: .home, spot: .tab, title: "Shop", body: "The app opens here. Browse the latest gear, save what you like and add it to your cart."),
         .init(tab: .party, spot: .tab, title: "Party", body: "Pick your city and search by party, artist or venue. Open a party to see the lineup and venue, then book your pass."),
-        .init(tab: .party, spot: .planner, title: "Party planner", body: "Tap the bunny, then type or say what you feel like. It suggests parties, outfits and groups."),
+        .init(tab: .party, spot: .planner, title: "Rave Bunny", body: "Tap Rave Bunny, then type or say what you feel like. It suggests parties, outfits and groups."),
         .init(tab: .partner, spot: .tab, title: "Partner", body: "Tap Swipe to meet people who are going out too. When you both like each other, you can chat."),
         .init(tab: .partner, spot: .tab, title: "Community", body: "Community is on the Partner page. It has extra tickets, carpools, and lost and found. Offline Groups let friends chat over Bluetooth with no internet."),
         .init(tab: .vault, spot: .tab, title: "Vault", body: "Your passes, cart and orders are here. At the door, open a pass and show its QR code."),

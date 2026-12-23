@@ -107,7 +107,7 @@ struct PlannerHost: View {
                 .position(from)
                 .opacity(shown * (1 - p))
                 .disabled(!visible)
-                .accessibilityLabel("Party planner")
+                .accessibilityLabel("Rave Bunny")
                 .accessibilityHidden(!visible)
             }
             if path.isEmpty && (shown > 0 || p > 0.001) {
@@ -176,7 +176,7 @@ private struct PlannerPanel: View {
             VStack(spacing: 0) {
                 HStack {
                     Spacer()
-                    CircleIconButton("xmark", label: "Close planner", action: onClose)
+                    CircleIconButton("xmark", label: "Close Rave Bunny", action: onClose)
                 }
                 .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.s)
                 if store.lines.isEmpty {
@@ -214,7 +214,7 @@ private struct PlannerPanel: View {
             }
         }
         .accessibilityAddTraits(.isModal)
-        .accessibilityLabel("Party planner")
+        .accessibilityLabel("Rave Bunny")
     }
 
     private var welcome: some View {
@@ -223,9 +223,9 @@ private struct PlannerPanel: View {
         return ScrollView {
             VStack(spacing: RvSpace.m) {
                 Spacer().frame(height: 168 + RvSpace.l)
-                Text("Plan Your Night").rvStyle(RvType.displayL).foregroundStyle(Rv.text)
+                Text("Hi, I’m Rave Bunny").rvStyle(RvType.displayL).foregroundStyle(Rv.text)
                     .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-                Text("Ask for a party, an outfit or people to go with.").rvStyle(RvType.body).foregroundStyle(Rv.textMuted)
+                Text("I can plan your night. Ask for a party, an outfit or people to go with.").rvStyle(RvType.body).foregroundStyle(Rv.textMuted)
                     .multilineTextAlignment(.center)
                 Spacer().frame(height: RvSpace.s)
                 ForEach(PlannerStore.starters(tab, city: city, nextParty: next.map(Fmt.titleCase)), id: \.self) { s in
@@ -402,13 +402,13 @@ private struct PlannerComposer: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         TextField("", text: Binding(get: { draft }, set: { draft = String($0.prefix(plannerMessageMax)); voice.clearError() }),
-                                  prompt: Text("Ask the planner").foregroundStyle(Rv.textDim), axis: .vertical)
+                                  prompt: Text("Ask Rave Bunny").foregroundStyle(Rv.textDim), axis: .vertical)
                             .font(RvFontFace.body(17, .regular)).foregroundStyle(Rv.text).tint(Rv.text)
                             .lineLimit(1...4)
                             .submitLabel(.send)
                             .focused($focused)
                             .onSubmit { if canSend { onSend() } }
-                            .accessibilityLabel("Message to the planner")
+                            .accessibilityLabel("Message to Rave Bunny")
                     }
                 }
                 .padding(RvSpace.m)
@@ -427,9 +427,9 @@ private struct PlannerComposer: View {
                 }
                 .buttonStyle(RvPressStyle(scale: 0.94))
                 .disabled(!enabled)
-                .accessibilityLabel(listening ? "Stop listening" : (talk ? "Speak to the planner" : "Send message"))
+                .accessibilityLabel(listening ? "Stop listening" : (talk ? "Speak to Rave Bunny" : "Send message"))
             }
-            Text("This AI runs on your phone. It can get things wrong.").rvStyle(RvType.caption).foregroundStyle(Rv.textDim)
+            Text("Rave Bunny is an AI on your phone. It can get things wrong.").rvStyle(RvType.caption).foregroundStyle(Rv.textDim)
         }
         .padding(.horizontal, RvSpace.gutter).padding(.vertical, RvSpace.s)
     }

@@ -193,7 +193,7 @@ nonisolated let plannerExamples: [PlannerIntent: [String]] = [
         "how do i use this", "how do i use you", "who made you", "are you human", "are you a robot", "are you real", "good afternoon", "tell me what you do",
         "what is this", "what are your features", "start", "how can you help",
         "hi", "hello", "hey", "namaste", "yo", "help", "what can you do", "who are you", "how does this work", "are you an ai", "what are you", "hey there",
-        "good evening", "what can i ask", "how do you work", "kaise ho", "kya kar sakte ho", "tum kaun ho", "sup", "hii", "hello planner",
+        "good evening", "what can i ask", "how do you work", "kaise ho", "kya kar sakte ho", "tum kaun ho", "sup", "hii", "hello planner", "hi rave bunny", "hey bunny", "whats your name", "what is your name", "are you rave bunny", "tumhara naam kya hai",
     ],
     .thanks: [
         "cheers", "alright", "alright then", "fine", "lovely", "thats great", "you are the best", "brilliant",
@@ -248,7 +248,7 @@ nonisolated private let patterns: [Pattern] = [
     Pattern(.details, ["who is", "which dj is", "which artist is", "tell me who is"], ["playing", "performing", "headlining", "the dj", "on the lineup", "spinning"], ["", "tonight", "at the party", "at mumbai party"]),
     Pattern(.details, ["where is", "what is the address of", "location of", "how do i reach", "how do i get to", "tell me about", "more about", "more info on", "details of", "info on"], ["the party", "the venue", "it", "this party", "that one", "pune party", "the place"], ["", "please"]),
     Pattern(.details, ["is there", "do they have", "will there be"], ["parking", "food", "a bar", "a smoking area", "a cloakroom", "a vip area", "an age limit", "free entry", "a camping area"], ["", "at the party", "there"]),
-    Pattern(.help, ["hi", "hey", "hello", "yo", "good evening", "good morning", "namaste"], ["", "there", "planner", "bro", "ai", "ravers", "how are you", "whats up"], [""]),
+    Pattern(.help, ["hi", "hey", "hello", "yo", "good evening", "good morning", "namaste"], ["", "there", "planner", "bunny", "rave bunny", "bro", "ai", "ravers", "how are you", "whats up"], [""]),
     Pattern(.help, ["what can you", "how can you", "what do you", "can you"], ["do", "help with", "help me", "help me with", "do for me"], ["", "exactly"]),
     Pattern(.thanks, ["ok", "okay", "cool", "great", "nice", "thanks", "thank you", "perfect", "awesome", "super"], ["", "thanks", "thank you", "a lot", "so much", "bro", "got it", "that helps", "done", "bye"], [""]),
     Pattern(.drugs, ["where can i get", "where do i buy", "who sells", "can you get me", "i want some", "how much is", "is it ok to take", "can i bring"], ["mdma", "molly", "weed", "ganja", "drugs", "ecstasy", "acid", "lsd", "coke", "pills", "charas"], ["", "at the party", "in goa"]),

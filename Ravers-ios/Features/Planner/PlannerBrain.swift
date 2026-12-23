@@ -145,7 +145,7 @@ final class PlannerBrain {
         case .night: return await night(live, slots, said, r, today, followUp ? last : nil)
         case .details: return details(live, slots, said, r, text, last)
         case .thanks: return PlannerReply(reply: "Have a good one. I'm here if you want to plan another night.")
-        case .help: return PlannerReply(reply: "Hi. Tell me your city, your music or a date and I'll find a party, something to wear and people to go with.", suggestions: Self.first)
+        case .help: return PlannerReply(reply: "Hi, I'm Rave Bunny. Tell me your city, your music or a date and I'll find a party, something to wear and people to go with.", suggestions: Self.first)
         default: return PlannerReply(reply: "I only plan parties. Ask me what's on, what to wear or who to go with.", suggestions: Self.first)
         }
     }

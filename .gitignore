@@ -11,3 +11,6 @@ xcuserdata/
 
 # Local Claude settings
 .claude/settings.local.json
+
+# Microsoft's ONNX Runtime, too big for git. BunnySpeech/fetch-onnxruntime.sh puts it back.
+BunnySpeech/onnxruntime.xcframework/

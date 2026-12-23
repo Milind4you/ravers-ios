@@ -7,6 +7,30 @@ import AVFoundation
 import Speech
 import SwiftUI
 
+/// How Rave Bunny sounds until its own voice (`BunnyModel`) is on the phone: the phone's own English voice, raised and a little quick, so it is small and lively and
+/// every word is still clear. The same idea as `BunnyVoice` on Android.
+enum BunnyVoice {
+    static let pitch: Float = 1.5
+    static let rate: Float = AVSpeechUtteranceDefaultSpeechRate * 1.04
+
+    /// A brighter voice carries the raised pitch best: Indian English first, then US English, best quality first.
+    static let voice: AVSpeechSynthesisVoice? = {
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.gender == .female && !$0.voiceTraits.contains(.isNoveltyVoice) }
+        for language in ["en-IN", "en-US"] {
+            if let best = all.filter({ $0.language == language }).max(by: { $0.quality.rawValue < $1.quality.rawValue }) { return best }
+        }
+        return AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-US")
+    }()
+
+    static func utterance(_ text: String) -> AVSpeechUtterance {
+        let u = AVSpeechUtterance(string: text)
+        u.voice = voice
+        u.pitchMultiplier = pitch
+        u.rate = rate
+        return u
+    }
+}
+
 @MainActor
 @Observable
 final class PlannerVoice: NSObject {
@@ -28,6 +52,14 @@ final class PlannerVoice: NSObject {
         let s = AVSpeechSynthesizer(); s.delegate = self; return s
     }()
 
+    @ObservationIgnored private var talk: Task<Void, Never>?
+    @ObservationIgnored private var rest: Task<Void, Never>?
+    @ObservationIgnored private var opening: Task<BunnyModel, Error>?
+    @ObservationIgnored private var output: AVAudioEngine?
+    @ObservationIgnored private var player: AVAudioPlayerNode?
+    /// Set when the downloaded voice does not run on this phone, so it is not tried again.
+    @ObservationIgnored private var broken = false
+
     func clearError() { error = nil }
 
     /// Asks for the microphone and speech once, then listens. `onDone` gets the words when the speaker stops.
@@ -35,6 +67,9 @@ final class PlannerVoice: NSObject {
         hush()
         error = nil
         heard = ""
+        BunnyVoiceFile.fetch()
+        // Opening the voice takes a moment, so it starts while the person is still talking.
+        if !broken, BunnyVoiceFile.ready != nil { Task { _ = try? await open() } }
         Task {
             let speechOK = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
                 SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
@@ -144,17 +179,106 @@ final class PlannerVoice: NSObject {
         heard = ""
     }
 
-    /// Reads `text` out loud.
+    /// Reads `text` out loud, in Rave Bunny's own voice once it is on the phone.
     func speak(_ text: String) {
+        hush()
+        guard !broken, BunnyVoiceFile.ready != nil else { return speakWithPhone(text) }
+        talk = Task {
+            do {
+                if try await !speakWithOwnVoice(text) { speakWithPhone(text) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                broken = true
+                stopOwnVoice()
+                speakWithPhone(text)
+            }
+        }
+    }
+
+    private func open() async throws -> BunnyModel {
+        guard let file = BunnyVoiceFile.ready else { throw BunnyModel.Unusable() }
+        let task = opening ?? Task.detached(priority: .userInitiated) { try BunnyModel(file: file) }
+        opening = task
+        closeWhenIdle()
+        return try await task.value
+    }
+
+    /// The open voice holds a lot of memory, so it goes away a minute after it was last used.
+    private func closeWhenIdle() {
+        rest?.cancel()
+        rest = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            guard !Task.isCancelled, let self else { return }
+            if player == nil { opening = nil } else { closeWhenIdle() }
+        }
+    }
+
+    /// False when `text` has nothing this voice can read.
+    private func speakWithOwnVoice(_ text: String) async throws -> Bool {
+        let voice = try await open()
+        let sentences = await Task.detached { BunnyWords.sentences(voice.words.sounds(text)) }.value
+        try Task.checkCancellation()
+        guard !sentences.isEmpty else { return false }
+        let first = try await voice.make(sentences[0])
+        try Task.checkCancellation()
+
+        activateForSpeech()
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: Double(BunnyModel.rate), channels: 1) else { throw BunnyModel.Unusable() }
+        let engine = AVAudioEngine(), node = AVAudioPlayerNode()
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+        try engine.start()
+        output = engine
+        player = node
+        node.play()
+        speaking = true
+        // Each sentence is queued while the one before it is playing.
+        var playing = queue(first, on: node, format)
+        for s in sentences.dropFirst() {
+            let sound = try await voice.make(s)
+            try Task.checkCancellation()
+            playing = queue(sound, on: node, format) ?? playing
+        }
+        if let playing { for await _ in playing {} }
+        try Task.checkCancellation()
+        stopOwnVoice()
+        closeWhenIdle()
+        return true
+    }
+
+    /// Plays `sound` after what is already queued. The stream ends once it has been heard, or was stopped.
+    private func queue(_ sound: [Float], on node: AVAudioPlayerNode, _ format: AVAudioFormat) -> AsyncStream<Void>? {
+        guard !sound.isEmpty, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sound.count)) else { return nil }
+        buffer.frameLength = AVAudioFrameCount(sound.count)
+        sound.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: sound.count) }
+        let (done, end) = AsyncStream<Void>.makeStream()
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { @Sendable _ in end.finish() }
+        return done
+    }
+
+    private func stopOwnVoice() {
+        player?.stop()
+        output?.stop()
+        player = nil
+        output = nil
+        speaking = false
+    }
+
+    private func activateForSpeech() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
-        let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-US")
+    }
+
+    private func speakWithPhone(_ text: String) {
+        activateForSpeech()
         synth.stopSpeaking(at: .immediate)
-        synth.speak(u)
+        synth.speak(BunnyVoice.utterance(text))
     }
 
     func hush() {
+        talk?.cancel()
+        talk = nil
+        if player != nil { stopOwnVoice() }
         if speaking || synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
         speaking = false
     }
