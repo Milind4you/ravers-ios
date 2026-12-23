@@ -2,8 +2,8 @@
 //  ProductCard.swift
 //  Raverse-ios
 //
-//  Product tile (Android core/components ProductCard): a 4:5 photo on a lifted surface with a
-//  Partner Key tag and an optional heart, then the name and the price.
+//  Product tile (Android core/components ProductCard): a 4:5 photo on a lifted surface with an
+//  optional heart, then the name and the price.
 //
 
 import SwiftUI
@@ -19,7 +19,6 @@ struct ProductCard: View {
                 DlPhoto(name: product.imageName, label: product.name)
                 LinearGradient(stops: [.init(color: .clear, location: 0.7), .init(color: .black.opacity(0.35), location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                if product.isPartnerKey { StorePartnerTag().padding(RvSpace.s) }
             }
             .aspectRatio(0.8, contentMode: .fit)
             .frame(maxWidth: .infinity)

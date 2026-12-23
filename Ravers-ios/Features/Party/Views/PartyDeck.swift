@@ -91,7 +91,7 @@ enum DeckFeature: String, CaseIterable {
         switch self {
         case .groupPass: "One QR for your crew · 3D Venue · Community"
         case .rides: "Find or offer a seat"
-        case .partner: "Opens with a pass or a Shop order"
+        case .partner: "Swipe, match and chat"
         }
     }
     var photo: String { switch self { case .groupPass: "img_party_2"; case .rides: "img_night_coast"; case .partner: "img_night_rooftop" } }

@@ -78,22 +78,8 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            // Partner (Rave Sync) is gated behind a purchase or a booked pass;
-          
-            Group {
-                let full = vault.hasPartnerAccess || ProcessInfo.processInfo.arguments.contains("-rvPartnerOpen") && Self.debugOpenTabs
-                if full || vault.hasSavedPass {
-                    // One view for both, so an open group chat stays open when the signal drops.
-                    PartnerView(goToProfile: { selection = .profile }, offlineOnly: !full)
-                } else {
-                    PartnerLockedView(
-                        goToStore: { selection = .home },
-                        goToParties: { selection = .party },
-                        goToProfile: { barSelection.wrappedValue = Tab.profile.rawValue }
-                    )
-                    .tabBarRoot()
-                }
-            }
+            // Partner: open to everyone signed in, with or without internet.
+            PartnerView(goToProfile: { selection = .profile })
             .livePayBarInset()
             .toolbar(.hidden, for: .tabBar)
             .safeAreaPadding(.bottom, barShown ? RvTabBar.inset : 0)

@@ -1,7 +1,7 @@
 //
 //  HomeKit.swift
 //  Store-only helpers shared by Home, Product detail and Wishlist (Android HomeView.kt DlPhoto,
-//  LoopVideo, PriceStack, PartnerKeyTag, SelectChip, RvToast, displayCase).
+//  LoopVideo, PriceStack, SelectChip, RvToast, displayCase).
 //
 
 import AVFoundation
@@ -167,20 +167,6 @@ extension String {
 }
 
 // MARK: - Rv store pieces (Android Components.kt)
-
-/// "● PARTNER KEY" capsule over a photo.
-struct StorePartnerTag: View {
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(Rv.red).frame(width: 6, height: 6)
-            Text("Partner key").rvStyle(RvType.monoS).foregroundStyle(Rv.text)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(Capsule().fill(.black.opacity(0.55)))
-        .overlay(Capsule().stroke(Rv.hairline14))
-        .accessibilityElement(children: .combine)
-    }
-}
 
 /// Selectable capsule (sizes).
 struct StoreSelectChip: View {

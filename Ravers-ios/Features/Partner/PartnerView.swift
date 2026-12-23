@@ -4,9 +4,6 @@ import SwiftUI
 /// profile button, a Swipe / Community switch, then the swipe deck (or the Community hub).
 struct PartnerView: View {
     var goToProfile: () -> Void = {}
-    /// No internet, but this phone holds a pass: only Offline Groups opens (Android PartnerOfflineView).
-    var offlineOnly = false
-    @Environment(SquadStore.self) private var squads
     @Environment(MatchStore.self) private var store
     @Environment(ProfileViewModel.self) private var profile
     @Environment(NearbyPartnerService.self) private var nearby
@@ -31,19 +28,13 @@ struct PartnerView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 TabHeader("Partner", logo: true) {
-                    if !offlineOnly {
-                        RvOutlinedPill(text: "\(store.matches.count)", symbol: "person.2.fill",
-                                       accessibility: "View matches, \(store.matches.count)") { showMatches = true }
-                    }
+                    RvOutlinedPill(text: "\(store.matches.count)", symbol: "person.2.fill",
+                                   accessibility: "View matches, \(store.matches.count)") { showMatches = true }
                     CircleIconButton("person", label: "Your profile", action: goToProfile)
                 }
-                if offlineOnly {
-                    offline
-                } else {
-                    RvSegmented(options: Self.sections, selected: section)
-                        .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
-                    if section.wrappedValue == 0 { swipe } else { community }
-                }
+                RvSegmented(options: Self.sections, selected: section)
+                    .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
+                if section.wrappedValue == 0 { swipe } else { community }
             }
             .frame(maxWidth: 520).frame(maxWidth: .infinity)
             .background(Rv.background.ignoresSafeArea())
@@ -58,42 +49,13 @@ struct PartnerView: View {
                                 onMessage: { store.lastMatch = nil; openChat = matched },
                                 onDismiss: { store.lastMatch = nil })
             }
-            .onChange(of: profile.profile, initial: true) { _, me in if !offlineOnly { nearby.updateCard(from: me) } }
-            .task(id: offlineOnly) {
-                guard !offlineOnly else { return }
-                nearby.updateCard(from: profile.profile)
+            .onChange(of: profile.profile, initial: true) { _, me in nearby.updateCard(from: me) }
+            .task {
                 // Silent background refresh: no spinner, swipes stay enabled.
                 while !Task.isCancelled {
                     await store.load()
                     do { try await Task.sleep(for: .seconds(8)) } catch { break }
                 }
-            }
-        }
-    }
-
-    // MARK: - No internet
-
-    private var offline: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: RvSpace.l) {
-                VStack(alignment: .leading, spacing: RvSpace.m) {
-                    Text("No Connection Right Now").rvStyle(RvType.displayM).foregroundStyle(Rv.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Your groups still open with no signal. The rest of Partner comes back when you're online.")
-                        .rvStyle(RvType.body).foregroundStyle(Rv.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                SquadsEntryCard { showSquads = true }
-                RvButton("Try again", variant: .secondary, loading: vault.isLoading) { Task { await vault.load() } }
-            }
-            .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.s).padding(.bottom, RvSpace.xxl)
-        }
-        // One try is not enough: a request from before the signal came back can still be waiting, and load() skips then.
-        .task(id: squads.isOnline) {
-            while squads.isOnline && !Task.isCancelled {
-                await vault.load()
-                do { try await Task.sleep(for: .seconds(4)) } catch { return }
             }
         }
     }

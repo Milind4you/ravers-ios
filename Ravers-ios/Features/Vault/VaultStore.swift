@@ -46,10 +46,6 @@ struct Order: Identifiable, Codable, Hashable {
         }
     }
     var isPaid: Bool { paymentStatus == "paid" && status != "Cancelled" }
-    // Partner unlocks only once the order is paid (the server checks the same thing).
-    var grantsPartnerAccess: Bool {
-        !items.isEmpty && status != "Cancelled" && paymentStatus == "paid"
-    }
     var statusLabel: String { paymentStatus == "pending" ? "Payment pending" : status }
 
     enum CodingKeys: String, CodingKey {
@@ -118,7 +114,6 @@ final class VaultStore {
     private(set) var loadError: String?
     private(set) var ordersAreCurrent = false
     private(set) var ticketsAreCurrent = false
-    private var verifiedOrderIDs: Set<String> = []
     private let service: any CommerceServicing
     private let userID: UUID?
     private let parties: LiveParties
@@ -139,16 +134,6 @@ final class VaultStore {
     var isBusy: Bool { isLoading || isSaving }
     var count: Int { items.reduce(0) { $0 + $1.quantity } }
     var goodsTotal: Int { items.reduce(0) { $0 + $1.total } }
-    /// The server opened Partner to everyone signed in (`partner_open()`), no purchase needed.
-    private(set) var partnerOpen = false
-
-    var hasPartnerAccess: Bool {
-        partnerOpen || orders.contains { verifiedOrderIDs.contains($0.id) && $0.grantsPartnerAccess } ||
-        (ticketsAreCurrent && tickets.contains(where: \.isActive))
-    }
-    /// The server can't be reached, and the last list it gave this phone holds a paid pass (checked in or not).
-    /// Keeps Offline Groups open with no internet; it never opens the rest of Partner. Same as Android.
-    var hasSavedPass: Bool { !ticketsAreCurrent && tickets.contains(where: \.grantsEventChat) }
     var isShowingSavedOrders: Bool { !ordersAreCurrent && !orders.isEmpty }
     var isShowingSavedTickets: Bool { !ticketsAreCurrent && !tickets.isEmpty }
 
@@ -170,9 +155,7 @@ final class VaultStore {
         async let cartResult = Self.capture { try await self.service.fetchCart() }
         async let orderResult = Self.capture { try await self.service.fetchOrders() }
         async let ticketResult = Self.capture { try await self.service.fetchTickets() }
-        async let open = service.partnerOpen()
         let results = await (cartResult, orderResult, ticketResult)
-        partnerOpen = await open
         guard !Task.isCancelled else { return }
         var failures: [String] = []
         switch results.0 {
@@ -183,10 +166,8 @@ final class VaultStore {
         switch results.1 {
         case .success(let savedOrders):
             orders = savedOrders
-            verifiedOrderIDs = Set(savedOrders.map(\.id))
             ordersAreCurrent = true
         case .failure(let error):
-            verifiedOrderIDs.removeAll()
             ordersAreCurrent = false
             failures.append("Orders: " + error.localizedDescription)
         }
@@ -297,8 +278,6 @@ final class VaultStore {
                                                  paymentMethodID: paymentMethodID)
         orders.removeAll { $0.id == order.id }
         orders.insert(order, at: 0)
-        // A successful checkout verifies this row, even if history has not loaded yet.
-        verifiedOrderIDs.insert(order.id)
         saveHistory()
         if fromVault {
             let purchasedIDs = Set(order.items.map(\.id))

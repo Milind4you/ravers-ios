@@ -92,7 +92,7 @@ final class AuthService: AuthServicing {
                             }
                         } catch {
                             if client.currentUser?.id == session.user.id {
-                                continuation.yield(.failed(message: error.localizedDescription))
+                                continuation.yield(Self.restored(userID: session.user.id, saveError: error))
                             }
                         }
                     default:
@@ -103,6 +103,15 @@ final class AuthService: AuthServicing {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// The saved sign-in is real but the profile check failed. No signal keeps the person signed in, so their
+    /// passes and Offline Groups still open; the next launch with internet checks again.
+    nonisolated static func restored(userID: UUID, saveError: Error) -> AuthState {
+        let noSignal: Set<URLError.Code> = [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost,
+                                            .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff]
+        if let error = saveError as? URLError, noSignal.contains(error.code) { return .signedIn(userID: userID) }
+        return .failed(message: saveError.localizedDescription)
     }
 
     nonisolated static func isVerifiedEmailUser(_ user: User) -> Bool {

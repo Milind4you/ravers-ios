@@ -150,9 +150,6 @@ struct ProductDetailView: View {
             .background(Rv.surface)
             .clipShape(RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous).strokeBorder(Rv.hairline12, lineWidth: 1))
-            .overlay(alignment: .bottomLeading) {
-                if product.isPartnerKey { StorePartnerTag().padding(RvSpace.m) }
-            }
     }
 
     // MARK: - Title / price / description

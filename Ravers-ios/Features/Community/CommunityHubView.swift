@@ -26,6 +26,7 @@ struct CommunityHubView: View {
     var embedded = false
     @Environment(\.dismiss) private var dismiss
     @Environment(VaultStore.self) private var vault
+    @Environment(SquadStore.self) private var squads
     @AppStorage("party.city") private var savedCity = ""
     @State private var showCityPicker = false
     @State private var posts = CommunityList<CommunityPost>()
@@ -94,6 +95,16 @@ struct CommunityHubView: View {
             }
         }
         .task(id: "\(party?.id ?? "-")|\(topic.rawValue)") { await loadBoard() }
+        // The signal came back: load again by itself. A few tries, since a load from before can still be waiting.
+        .task(id: squads.isOnline) {
+            guard squads.isOnline else { return }
+            for _ in 0..<3 where posts.error != nil {
+                await parties.load()
+                await loadBoard()
+                if posts.error == nil { return }
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            }
+        }
         .onDisappear { live.stop() }
     }
 
