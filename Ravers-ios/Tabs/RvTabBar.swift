@@ -72,6 +72,7 @@ struct RvTabBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .tourSpot(AppTab(rawValue: item.id).map(TourSpot.tab))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(item.badge > 0 ? "\(item.label), \(item.badge) item\(item.badge == 1 ? "" : "s")" : item.label)
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

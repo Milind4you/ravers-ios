@@ -8,6 +8,7 @@ struct PartnerView: View {
     @Environment(ProfileViewModel.self) private var profile
     @Environment(NearbyPartnerService.self) private var nearby
     @Environment(VaultStore.self) private var vault
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
     @State private var openChat: RaverProfile?
     @State private var showSquads = false
     @State private var showMatches = false
@@ -18,10 +19,14 @@ struct PartnerView: View {
     /// Community when you hold an active pass for a party that has not happened yet, otherwise Swipe.
     private var section: Binding<Int> {
         Binding(get: {
+            if let shown = tour?.partnerSection { return shown }
             if pickedRaw >= 0 { return pickedRaw }
             let today = Calendar.current.startOfDay(for: .now)
             return vault.tickets.contains { $0.isActive && $0.event.date >= today } ? 1 : 0
-        }, set: { pickedRaw = $0 })
+        }, set: { now in
+            // The app tour looks at Community without changing what you had open.
+            if tour?.active == true { if now == 1 { tour?.pressed(.community) } } else { pickedRaw = now }
+        })
     }
 
     var body: some View {
@@ -32,7 +37,7 @@ struct PartnerView: View {
                                    accessibility: "View matches, \(store.matches.count)") { showMatches = true }
                     CircleIconButton("person", label: "Your profile", action: goToProfile)
                 }
-                RvSegmented(options: Self.sections, selected: section)
+                RvSegmented(options: Self.sections, selected: section, spots: [1: .community])
                     .padding(.horizontal, RvSpace.gutter).padding(.bottom, RvSpace.s)
                 if section.wrappedValue == 0 { swipe } else { community }
             }
@@ -41,6 +46,7 @@ struct PartnerView: View {
             .foregroundStyle(Rv.text)
             .toolbar(.hidden, for: .navigationBar)
             .tabBarRoot()
+            .onChange(of: tour?.page) { _, page in showSquads = page == .offline }
             .navigationDestination(item: $openChat) { ChatView(raver: $0) }
             .navigationDestination(isPresented: $showSquads) { SquadsHomeView() }
             .navigationDestination(isPresented: $showMatches) { MatchesInboxView() }
@@ -132,7 +138,7 @@ struct PartnerView: View {
     // MARK: - Community
 
     private var community: some View {
-        CommunityHubView(onOfflineGroups: { showSquads = true }, embedded: true)
+        CommunityHubView(onOfflineGroups: { showSquads = true; tour?.pressed(.offline) }, embedded: true)
     }
 }
 

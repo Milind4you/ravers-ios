@@ -22,6 +22,10 @@ struct HomeView: View {
     @State private var path = NavigationPath()
     @Environment(\.jumpToTab) private var jumpToTab
     @State private var scrolled = false
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
+    /// The product whose heart the app tour lights up, and whether the tour is what saved it.
+    @State private var tourDrop: Product?
+    @State private var tourSaves = false
 
     /// Shelf card width ("Just dropped"); catalog cards split the row.
     private let shelfCardWidth: CGFloat = 156
@@ -33,6 +37,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             GeometryReader { geo in
+                ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         TabHeader("Shop", logo: true, plannerSlot: true) {
@@ -43,12 +48,14 @@ struct HomeView: View {
                             }
                             .accessibilityValue(vault.count > 0 ? "\(vault.count) \(vault.count == 1 ? "item" : "items")" : "")
                         }
+                        .id("top")
 
                         if let hero = model.heroProduct { dropHero(hero) }
 
                         if !model.newDrops.isEmpty {
                             SectionHeader("Just dropped")
                                 .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.xl).padding(.bottom, RvSpace.xs)
+                                .id("drops")
                             ScrollView(.horizontal) {
                                 LazyHStack(alignment: .top, spacing: RvSpace.m) {
                                     ForEach(model.newDrops) { drop in
@@ -98,6 +105,8 @@ struct HomeView: View {
                 .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 0.5 } action: { _, now in
                     scrolled = now
                 }
+                .onChange(of: tour?.step?.spot) { _, spot in follow(spot, proxy) }
+                }
                 // Nothing may run under the status bar once the list scrolls.
                 .overlay(alignment: .top) {
                     Rv.background.frame(height: geo.safeAreaInsets.top).offset(y: -geo.safeAreaInsets.top)
@@ -121,6 +130,30 @@ struct HomeView: View {
     }
 
     private func open(_ product: Product) { path.append(product) }
+
+    private func toggleSaved(_ product: Product) {
+        guard product.id == tourDrop?.id, tour?.step?.spot == .heart else { wishlist.toggle(product); return }
+        // The app tour never takes away something you saved yourself.
+        if !wishlist.contains(product) { wishlist.toggle(product) }
+        tour?.pressed(.heart)
+    }
+
+    /// The app tour: brings a heart into view, and at the end puts the page and the wishlist back as they were.
+    private func follow(_ spot: TourSpot?, _ proxy: ScrollViewProxy) {
+        switch spot {
+        case .heart:
+            if tourDrop == nil {
+                tourDrop = model.newDrops.first { !wishlist.contains($0) } ?? model.newDrops.first
+                tourSaves = tourDrop.map { !wishlist.contains($0) } ?? false
+            }
+            withAnimation(RvMotion.easeOut) { proxy.scrollTo("drops", anchor: UnitPoint(x: 0.5, y: 0.08)) }
+        case .button: withAnimation(RvMotion.easeOut) { proxy.scrollTo("top", anchor: .top) }
+        case nil:
+            if tourSaves, let tourDrop { wishlist.remove(tourDrop) }
+            tourDrop = nil; tourSaves = false
+        default: break
+        }
+    }
 
     /// The flagship drop: no card. The square loop runs the full width and fades into the page, then the
     /// "Flagship drop" eyebrow, the name in Display M, a line about it, the price and "See the drop".
@@ -185,7 +218,8 @@ struct HomeView: View {
 
     private func card(_ product: Product) -> some View {
         RvProductCard(name: Fmt.displayName(product.name), price: product.price, compareAt: product.compareAtPrice,
-                      isSaved: wishlist.contains(product), onToggleSave: { wishlist.toggle(product) },
+                      isSaved: wishlist.contains(product), onToggleSave: { toggleSaved(product) },
+                      heartSpot: product.id == tourDrop?.id ? .heart : nil,
                       onOpen: { open(product) }) {
             DlPhoto(name: product.imageName, label: Fmt.displayName(product.name))
         }

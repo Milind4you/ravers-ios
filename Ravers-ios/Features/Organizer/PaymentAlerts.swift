@@ -152,7 +152,7 @@ struct PaymentAlert: Decodable, Identifiable, Equatable {
         }
     }
 
-    private static func format(_ at: String?, _ pattern: String) -> String? {
+    static func format(_ at: String?, _ pattern: String) -> String? {
         guard let at, let date = PartyRow.date(at) else { return nil }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -260,7 +260,7 @@ final class PaymentAlertsStore {
 
 // MARK: - Screens
 
-/// The super admin's card on the Organizer screen: how many payments need a person.
+/// The super admin's card in Organizers: how many payments need a person.
 struct PaymentAlertsCard: View {
     let store: PaymentAlertsStore
     var body: some View {

@@ -1,6 +1,7 @@
 import SwiftUI
 
-// Organizers (super admins, from Profile): every account that sent a Host a Party request, built from
+// Organizers (super admins, from Profile): what is about all of RAVERS.IN (payment alerts, earnings, party passes,
+// hidden posts), and every account that sent a Host a Party request, built from
 // `host_party_requests_list()` (all statuses: name, email, phone, the parties asked for) joined with
 // `host_party_organizer_totals()` (published parties: tickets, token money and what each receiver took).
 // List → one organizer (contact + parties) → one party (figures + Rave Tokens per receiver email).
@@ -64,8 +65,25 @@ struct OrganizerDirectoryEntry: Identifiable, Hashable {
 
 // MARK: - List
 
+/// What every party took together.
+private struct GrandTotalCard: View {
+    let parties: [PartyTotals]
+    var body: some View {
+        RvCard {
+            Eyebrow("All parties")
+            OrgTokenAmount(amount: parties.reduce(0) { $0 + $1.total }, numberStyle: RvType.displayL)
+                .padding(.top, RvSpace.s)
+            Text("\(parties.count) \(parties.count == 1 ? "party" : "parties")").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
+                .padding(.top, RvSpace.xs)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct OrganizersView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(OrganizerStore.self) private var store
+    @State private var alerts = PaymentAlertsStore()
     @State private var entries: [OrganizerDirectoryEntry] = []
     @State private var loaded = false
     @State private var error: String?
@@ -86,6 +104,14 @@ struct OrganizersView: View {
             RvTopBar("Organizers", onBack: { dismiss() })
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: RvSpace.l) {
+                    if isSuperAdmin {
+                        PaymentAlertsCard(store: alerts)
+                        HostPartyEarningsEntry()
+                        GrandTotalCard(parties: store.parties)
+                        PartyPassesSection()
+                    } else if let error = store.error {
+                        RvBanner(message: "Couldn't load payment alerts and party passes. \(error)", actionTitle: "Retry") { Task { await loadTools() } }
+                    }
                     if let error, entries.isEmpty {
                         RvErrorState(message: error, title: "Couldn't load") { Task { await load() } }
                     } else if !loaded {
@@ -105,21 +131,25 @@ struct OrganizersView: View {
                                 .buttonStyle(RvPressStyle(scale: 0.98))
                         }
                     }
+                    if isSuperAdmin { HiddenPostsSection() }
                 }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.s).padding(.bottom, RvSpace.xxxl)
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .refreshable { await load() }
+            .refreshable { await loadAll() }
         }
         .orgScreen()
         .task {
-            await load()
+            await loadAll()
             live.start("organizers", tables: [.init(name: "host_party_requests")]) { await load() }
         }
         .onDisappear { live.stop() }
     }
+
+    /// Only once the server has said so.
+    private var isSuperAdmin: Bool { store.overview != nil && store.role == .superAdmin }
 
     private var summary: some View {
         RvCard {
@@ -133,6 +163,19 @@ struct OrganizersView: View {
                 .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted).padding(.top, RvSpace.xs)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func loadAll() async {
+        async let people: Void = load()
+        async let tools: Void = loadTools()
+        _ = await (people, tools)
+    }
+
+    private func loadTools() async {
+        async let totals: Void = store.refresh()
+        async let passes: Void = store.refreshPasses()
+        async let payments: Void = alerts.refresh()
+        _ = await (totals, passes, payments)
     }
 
     private func load() async {
@@ -191,6 +234,10 @@ struct OrganizerProfileView: View {
     let entry: OrganizerDirectoryEntry
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(OrganizerStore.self) private var store
+    @State private var removing: String?
+    @State private var busy = false
+    @State private var problem: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -225,6 +272,7 @@ struct OrganizerProfileView: View {
                         }
                         .buttonStyle(RvPressStyle(scale: 0.98))
                     }
+                    removeSection
                 }
                 .frame(maxWidth: 560)
                 .padding(.horizontal, RvSpace.gutter).padding(.top, RvSpace.s).padding(.bottom, RvSpace.xxxl)
@@ -233,6 +281,43 @@ struct OrganizerProfileView: View {
             .scrollIndicators(.hidden)
         }
         .orgScreen()
+        .task {
+            await store.refresh()
+            await store.refreshPasses()
+        }
+        .orgConfirmDialog(removing != nil, title: "Remove \(entry.name)?", message: removing, confirmTitle: "Remove organizer",
+                          loading: busy, onConfirm: remove, onDismiss: { removing = nil })
+    }
+
+    @ViewBuilder private var removeSection: some View {
+        VStack(alignment: .leading, spacing: RvSpace.m) {
+            if store.overview == nil {
+                if let error = store.error {
+                    RvBanner(message: "Couldn't load their teams. \(error)", actionTitle: "Retry") { Task { await store.refresh() } }
+                }
+            } else if !store.access(of: entry.userID).isEmpty, entry.userID.lowercased() != store.userID {
+                RvButton("Remove organizer", variant: .destructive, enabled: !busy, symbol: "trash", height: 48) {
+                    problem = nil
+                    removing = store.access(of: entry.userID).removeMessage(name: entry.name)
+                }
+            } else {
+                Text("They aren't on any party's team now.").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
+            }
+            if let problem {
+                Text(problem).rvStyle(RvType.bodyS).foregroundStyle(Rv.redText).accessibilityAddTraits(.updatesFrequently)
+            }
+        }
+        .padding(.top, RvSpace.l)
+    }
+
+    private func remove() {
+        guard !busy else { return }
+        busy = true
+        Task {
+            problem = await store.removeOrganizer(entry.userID)
+            busy = false
+            removing = nil
+        }
     }
 
     private var orphanParties: [HostOrganizerTotals.Party] {

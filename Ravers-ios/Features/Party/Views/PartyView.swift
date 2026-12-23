@@ -61,6 +61,11 @@ struct PartyView: View {
     @Environment(\.showVaultPasses) private var showVaultPasses
     @State private var showSearch = false
     @State private var payAtBar = false
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
+    /// The party the app tour opens: one with more than one kind of pass to pick, when there is one.
+    private var tourParty: Event? {
+        shown.prefix(8).first { e in vault.ticket(for: e.id) == nil && e.date > .now && e.passes.filter { ($0.remaining ?? 1) > 0 }.count > 1 } ?? shown.first
+    }
 
     /// Party you go to next (else the soonest one) for the carpools card.
     private var rideTo: Event? {
@@ -119,6 +124,7 @@ struct PartyView: View {
                         DjRow(djs: djs) { openDj = $0 }
                             .padding(.top, RvSpace.s).padding(.bottom, RvSpace.l)
                     }
+                    Color.clear.frame(height: 1).id("parties")
                     content
                     if model.loaded || !model.events.isEmpty {
                         RvSignOff().padding(.horizontal, RvSpace.gutter)
@@ -133,6 +139,13 @@ struct PartyView: View {
         .plannerScrollHide(.party)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 240 } action: { _, past in
             pastHeader = past
+        }
+        .task(id: "\(tour?.step?.spot == .party)\(tourParty?.id ?? "")") {
+            guard tour?.step?.spot == .party, let party = tourParty else { return }
+            withAnimation(RvMotion.easeOut) { proxy.scrollTo("parties", anchor: UnitPoint(x: 0.5, y: 0.12)) }
+            guard party.id != shown.first?.id else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+            withAnimation(RvMotion.easeOut) { proxy.scrollTo(party.id, anchor: UnitPoint(x: 0.5, y: 0.22)) }
         }
         }
         // Once the header has scrolled away, the status bar area turns black so cards never slide under the clock.
@@ -156,6 +169,9 @@ struct PartyView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .tabBarRoot()
+        .onChange(of: tour?.page) { _, page in
+            if page == .event { if openEvent == nil { openEvent = tourParty } } else { openEvent = nil }
+        }
         .navigationDestination(item: $openEvent) { EventDetailView(event: $0) }
         .navigationDestination(item: $openDj) { ArtistProfileView(dj: $0) }
         .navigationDestination(isPresented: $showAllArtists) { AllArtistsView(djs: djs) }
@@ -271,10 +287,11 @@ struct PartyView: View {
         } else {
             LazyVStack(spacing: RvSpace.xl) {
                 ForEach(shown) { event in
-                    Button { openEvent = event } label: {
+                    Button { openEvent = event; tour?.pressed(.party) } label: {
                         PartyRowCard(event: event, isSaved: savedIDs.contains(event.id), showCity: city == nil) { toggleSave(event) }
                     }
                     .buttonStyle(RvPressStyle(scale: 0.985))
+                    .tourSpot(tour?.active == true && event.id == tourParty?.id ? .party : nil)
                     .accessibilityHint("Opens the party")
                 }
             }

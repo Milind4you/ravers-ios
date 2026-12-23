@@ -5,49 +5,6 @@ import SwiftUI
 // tiers and publishes. Publishing flips the request to `published` and makes the organizer the party's admin.
 // The server re-checks super admin on every call (NOT_ADMIN otherwise).
 
-/// The Organizer home's entry: pending count and a link to the full queue.
-struct HostPartyRequestsEntry: View {
-    @State private var pending: Int?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: RvSpace.m) {
-            SectionHeader("Organizer requests")
-            NavigationLink { HostPartyRequestsView() } label: {
-                RvCard {
-                    HStack(spacing: RvSpace.m) {
-                        Image(systemName: "tray.full.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(Rv.red)
-                            .frame(width: 40, height: 40).background(Circle().fill(Rv.redTint))
-                        VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                            Text("Host a Party requests").rvStyle(RvType.titleS).foregroundStyle(Rv.text)
-                            Text(pending.map { $0 == 0 ? "Nothing waiting" : "\($0) waiting for review" } ?? "Review, approve or reject")
-                                .rvStyle(RvType.bodyS).foregroundStyle(pending ?? 0 > 0 ? Rv.warning : Rv.textMuted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        ProfileChevron()
-                    }
-                }
-            }
-            .buttonStyle(RvPressStyle(scale: 0.98))
-            NavigationLink { HostPartyEarningsView() } label: {
-                RvCard {
-                    HStack(spacing: RvSpace.m) {
-                        Image(systemName: "indianrupeesign.circle.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(Rv.red)
-                            .frame(width: 40, height: 40).background(Circle().fill(Rv.redTint))
-                        VStack(alignment: .leading, spacing: RvSpace.xxs) {
-                            Text("Organizer earnings").rvStyle(RvType.titleS).foregroundStyle(Rv.text)
-                            Text("Tickets, token money and receivers per organizer").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        ProfileChevron()
-                    }
-                }
-            }
-            .buttonStyle(RvPressStyle(scale: 0.98))
-        }
-        .task { pending = try? await HostPartyService.list(status: .pending).count }
-    }
-}
-
 /// Full screen: filter chips and the request cards.
 struct HostPartyRequestsView: View {
     @Environment(\.dismiss) private var dismiss

@@ -42,8 +42,7 @@ struct MainTabView: View {
     @State private var barVisibility = TabBarVisibility()
     /// The bar shows only on a tab's first screen, as on Android.
     private var atRoot: Bool { barVisibility.rootsOnScreen.contains(selection.rawValue) }
-    /// The tour points at the bar, so the bar stays up while it runs.
-    private var barShown: Bool { atRoot || touring }
+    private var barShown: Bool { atRoot }
     private var touring: Bool { tour?.active == true }
     /// The tour starts by itself once after the first sign-in, when nothing else is open.
     private var tourDue: Bool {
@@ -84,6 +83,7 @@ struct MainTabView: View {
             // Signed out: only Party and Shop open; the rest asks for a sign-in.
             if let guestGate, tab != .party && tab != .home, !Self.debugOpenTabs { guestGate.ask(); return }
             selection = tab
+            tour?.pressed(.tab(tab))
         })
     }
 
@@ -95,6 +95,7 @@ struct MainTabView: View {
             .toolbar(.hidden, for: .tabBar)
             .safeAreaPadding(.bottom, barShown ? RvTabBar.inset : 0)
             .environment(\.tabBarTab, Tab.partner.rawValue)
+            .id("partner\(tour?.runs ?? 0)")
             .tag(Tab.partner)
 
             NavigationStack {
@@ -104,6 +105,7 @@ struct MainTabView: View {
             .toolbar(.hidden, for: .tabBar)
             .safeAreaPadding(.bottom, barShown ? RvTabBar.inset : 0)
             .environment(\.tabBarTab, Tab.party.rawValue)
+            .id("party\(tour?.runs ?? 0)")
             .tag(Tab.party)
 
             HomeView()
@@ -111,6 +113,7 @@ struct MainTabView: View {
                 .toolbar(.hidden, for: .tabBar)
             .safeAreaPadding(.bottom, barShown ? RvTabBar.inset : 0)
                 .environment(\.tabBarTab, Tab.home.rawValue)
+                .id("home\(tour?.runs ?? 0)")
             .tag(Tab.home)
 
             NavigationStack {
@@ -120,6 +123,7 @@ struct MainTabView: View {
             .toolbar(.hidden, for: .tabBar)
             .safeAreaPadding(.bottom, barShown ? RvTabBar.inset : 0)
             .environment(\.tabBarTab, Tab.vault.rawValue)
+            .id("vault\(tour?.runs ?? 0)")
             .tag(Tab.vault)
 
             ProfileView()
@@ -130,6 +134,8 @@ struct MainTabView: View {
             .tag(Tab.profile)
         }
         .tint(.rvRed)
+        // The lit button must stay where the bunny points. The tour itself can still scroll.
+        .scrollDisabled(touring)
         .accessibilityHidden(touring)
         .environment(\.tabBarVisibility, barVisibility)
         .overlay(alignment: .bottom) {
@@ -144,7 +150,8 @@ struct MainTabView: View {
         }
         .overlay {
             // The AI planner: the Rave bunny at the top right of Party, Shop and Vault, and the panel it opens.
-            PlannerHost(tab: plannerTab, onTabRoot: barShown)
+            // During the tour the button waits until the tour's bunny has jumped into it.
+            PlannerHost(tab: plannerTab, onTabRoot: barShown && tour?.buttonShown != false)
                 .accessibilityHidden(touring)
         }
         // The LIVE pay bar's clock, the "Pay · <EVENT>" quick action and the Pay screen they open.
@@ -155,11 +162,13 @@ struct MainTabView: View {
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { tour?.start() }
         }
-        .onChange(of: tour?.index) { old, _ in
+        .onChange(of: vault.tickets.isEmpty, initial: true) { _, none in tour?.hasPass = !none }
+        .onChange(of: tour?.section) { old, now in
             // Each step opens its own section; Skip and Finish land on Shop.
-            if let step = tour?.step {
+            if let now {
                 PlannerStore.shared.buttonHidden = [:]
-                selection = step.tab
+                if now == .vault { requestedVaultTab = .passes }
+                selection = now
             } else if old != nil {
                 selection = .start
             }

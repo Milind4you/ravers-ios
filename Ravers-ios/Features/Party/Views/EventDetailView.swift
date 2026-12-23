@@ -22,6 +22,7 @@ struct EventDetailView: View {
     @Environment(WalletStore.self) private var wallet
     @Environment(\.showVaultPasses) private var showVaultPasses
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
     private var isSaved: Bool { PartyBookmarks.shared.isSaved(event.id) }
     @State private var showBooking = false
     @State private var bookingTierID: String?
@@ -523,7 +524,7 @@ struct EventDetailView: View {
                         ForEach(sheetTiers) { tier in
                             let open = availableTiers.contains { $0.id == tier.id }
                             let on = open && pickedTier?.id == tier.id
-                            Button { UISelectionFeedbackGenerator().selectionChanged(); pickedTierID = tier.id } label: {
+                            Button { UISelectionFeedbackGenerator().selectionChanged(); pickedTierID = tier.id; tour?.pressed(.pass) } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(tier.name).rvStyle(RvType.labelStrong).lineLimit(1)
                                     Text(Fmt.rupees(PassGst.withGst(tier.price))).rvStyle(RvType.label)
@@ -538,6 +539,8 @@ struct EventDetailView: View {
                             }
                             .buttonStyle(RvPressStyle(scale: 0.97))
                             .disabled(!open).opacity(open ? 1 : 0.45)
+                            // The app tour asks for another pass than the one already picked, so the price changes.
+                            .tourSpot(tier.id == (availableTiers.dropFirst().first ?? availableTiers.first)?.id ? .pass : nil)
                             .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
@@ -547,6 +550,7 @@ struct EventDetailView: View {
                      enabled: pickedTier != nil && !vault.isBusy) {
                 if let picked = pickedTier { buy(picked) }
             }
+            .tourSpot(.book)
         }
     }
 

@@ -21,6 +21,7 @@ struct PlannerHost: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
     @State private var voice = PlannerVoice()
     @State private var motion = BunnyMotion()
     /// The open/close move: where it started and when.
@@ -102,8 +103,10 @@ struct PlannerHost: View {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     store.isOpen = true
+                    tour?.pressed(.button)
                 } label: { Color.clear.frame(width: Self.rest, height: Self.rest).contentShape(Circle()) }
                 .buttonStyle(RvPressStyle(scale: 0.94))
+                .tourSpot(.button)
                 .position(from)
                 .opacity(shown * (1 - p))
                 .disabled(!visible)

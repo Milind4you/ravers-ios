@@ -3,6 +3,17 @@ import SwiftUI
 // Organizer earnings (super admins): `host_party_organizer_totals()`, per organizer → their parties → tickets
 // sold, bookings, ticket revenue, token money collected and what each payment receiver took.
 
+/// The row in Organizers that opens the earnings.
+struct HostPartyEarningsEntry: View {
+    var body: some View {
+        NavigationLink { HostPartyEarningsView() } label: {
+            RvFeatureRow(symbol: "indianrupeesign.circle", title: "Organizer earnings",
+                         body: "Tickets, token money and receivers per organizer", opens: true)
+        }
+        .buttonStyle(RvPressStyle(scale: 0.98))
+    }
+}
+
 struct HostPartyEarningsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var organizers: [HostOrganizerTotals] = []

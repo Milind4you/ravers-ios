@@ -226,16 +226,23 @@ final class PartyEditorStore {
 
     /// `party_delete(p_id)` (super admins): removes the party page. Nil when done, else the message.
     func delete(_ id: String) async -> String? {
+        switch await tryDelete(id) {
+        case .done: nil
+        case .hasSales: "This party has paid passes. Cancel it first (that refunds everyone), then delete it."
+        case .failed(let problem): problem
+        }
+    }
+
+    func tryDelete(_ id: String) async -> PartyDeleteResult {
         busy = true
         defer { busy = false }
         do {
             let r: RPCReply = try await SupabaseManager.shared.makeClient()
                 .rpc("party_delete", params: ["p_id": id]).execute().value
-            if r.ok { await loadPages(); return nil }
-            if r.code == "HAS_SALES" { return "This party has paid passes. Cancel it first (that refunds everyone), then delete it." }
-            return saveMessage(r)
+            if r.ok { await loadPages(); return .done }
+            return r.code == "HAS_SALES" ? .hasSales : .failed(saveMessage(r))
         } catch {
-            return "Couldn't delete. Check your connection and try again."
+            return .failed("Couldn't delete. Check your connection and try again.")
         }
     }
 

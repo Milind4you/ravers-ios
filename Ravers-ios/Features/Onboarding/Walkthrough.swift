@@ -1,7 +1,7 @@
 //
 //  Walkthrough.swift
-//  The app tour (Android features/onboarding/Walkthrough.kt): the same steps and words. It runs over the real
-//  app: the page behind is the section being explained, and the light falls on its tab or on the planner's bunny.
+//  The app tour (Android features/onboarding/Walkthrough.kt): the same steps and words. Rave Bunny walks people round
+//  the real app and they press the real buttons. Nothing is booked or sent.
 //
 
 import SwiftUI
@@ -13,23 +13,79 @@ enum AppTab: Int, Hashable, CaseIterable {
     static let start = AppTab.home
 }
 
-/// One step of the tour: the section it opens, what it points at and its words.
+/// What the tour lights up. `.tourSpot(_:)` tags the real buttons.
+enum TourSpot: Hashable {
+    case bunny, heart, party, pass, book, back, qr, closeQr, noPass, swipe, community, offline, feedback, button
+    case tab(AppTab)
+
+    /// The page may not have it (no parties, no internet), so the tour goes on without it.
+    var mayBeMissing: Bool {
+        switch self {
+        case .heart, .party, .pass, .book, .back, .qr, .closeQr, .noPass, .community, .offline, .feedback: true
+        default: false
+        }
+    }
+    /// Lit to look at. A tap on it goes on, and the real button is left alone.
+    var lookOnly: Bool { self == .book || self == .noPass }
+}
+
+/// The page a step happens on.
+enum TourPage: Equatable { case root, event, qr, offline, feedback }
+
+enum TourChapter: Int, CaseIterable { case shop, party, vault, partner, profile, finish }
+
+/// One step: where it is, what to press and what the bunny says.
 struct TourStep: Equatable {
-    enum Spot { case none, tab, planner }
+    let chapter: TourChapter
     let tab: AppTab
-    let spot: Spot
+    var page: TourPage = .root
+    let spot: TourSpot
     let title: String
     let body: String
+    /// What the bunny does first when it gets there. Then it points.
+    var move: TourMove?
+    /// Said after the press, for steps worth a moment.
+    var praise: String?
+    /// Only for people with a pass (true) or without one (false).
+    var withPass: Bool?
+
+    /// Pressing it opens another page.
+    var opensPage: Bool { [.party, .qr, .offline, .feedback].contains(spot) }
 
     static let all: [TourStep] = [
-        .init(tab: .home, spot: .none, title: "Welcome to RAVERS.IN", body: "Take a quick look around. It takes about a minute, and you can skip it any time."),
-        .init(tab: .home, spot: .tab, title: "Shop", body: "The app opens here. Browse the latest gear, save what you like and add it to your cart."),
-        .init(tab: .party, spot: .tab, title: "Party", body: "Pick your city and search by party, artist or venue. Open a party to see the lineup and venue, then book your pass."),
-        .init(tab: .party, spot: .planner, title: "Rave Bunny", body: "Tap Rave Bunny, then type or say what you feel like. It suggests parties, outfits and groups."),
-        .init(tab: .partner, spot: .tab, title: "Partner", body: "Tap Swipe to meet people who are going out too. When you both like each other, you can chat."),
-        .init(tab: .partner, spot: .tab, title: "Community", body: "Community is on the Partner page. It has extra tickets, carpools, and lost and found. Offline Groups let friends chat over Bluetooth with no internet."),
-        .init(tab: .vault, spot: .tab, title: "Vault", body: "Your passes, cart and orders are here. At the door, open a pass and show its QR code."),
-        .init(tab: .profile, spot: .tab, title: "Profile", body: "Edit your photos and details, ask to host a party or apply as a DJ. Tap App tour here to see this again."),
+        .init(chapter: .shop, tab: .home, spot: .bunny, title: "Hey, I'm Rave Bunny",
+              body: "Tap me and I'll walk you round the app.", move: .wave),
+        .init(chapter: .shop, tab: .home, spot: .heart, title: "See something you like?",
+              body: "Tap the heart to save it.", praise: "Saved for later"),
+        .init(chapter: .shop, tab: .home, spot: .tab(.party), title: "Weekend ka plan?", body: "Tap Party and let's look."),
+        .init(chapter: .party, tab: .party, spot: .party, title: "Pick a night", body: "Tap this one to open it."),
+        .init(chapter: .party, tab: .party, page: .event, spot: .pass, title: "Now pick a pass",
+              body: "Tap one. It only shows you the price."),
+        .init(chapter: .party, tab: .party, page: .event, spot: .book, title: "This button books it",
+              body: "It's switched off for the tour. Tap it to go on."),
+        .init(chapter: .party, tab: .party, page: .event, spot: .back, title: "Seen enough?", body: "Tap the arrow to go back."),
+        .init(chapter: .party, tab: .party, spot: .tab(.vault), title: "Where do passes go?", body: "Into Vault. Tap it."),
+        .init(chapter: .vault, tab: .vault, spot: .qr, title: "Here's your pass", body: "Tap it to see the QR code.", withPass: true),
+        .init(chapter: .vault, tab: .vault, page: .qr, spot: .closeQr, title: "This gets you in",
+              body: "They scan it at the door. Tap the X to close it.", move: .scan, withPass: true),
+        .init(chapter: .vault, tab: .vault, spot: .noPass, title: "Your passes land here",
+              body: "Book a night and its QR code shows up on this page. Tap to go on.", move: .scan, withPass: false),
+        .init(chapter: .vault, tab: .vault, spot: .tab(.partner), title: "Going alone?",
+              body: "Tap Partner to find someone to dance with.", move: .dance),
+        .init(chapter: .partner, tab: .partner, spot: .swipe, title: "Like the vibe?",
+              body: "Swipe this practice card to the right.", move: .swipe, praise: "You can chat when you both swipe right"),
+        .init(chapter: .partner, tab: .partner, spot: .community, title: "There's more in here", body: "Tap Community."),
+        .init(chapter: .partner, tab: .partner, spot: .offline, title: "No signal? No stress.",
+              body: "Tap Offline Groups. It chats over Bluetooth.", move: .signal),
+        .init(chapter: .partner, tab: .partner, page: .offline, spot: .back, title: "Make a group before you go",
+              body: "Share its code with your friends. Tap the arrow to go back."),
+        .init(chapter: .partner, tab: .partner, spot: .tab(.profile), title: "Now your corner", body: "Tap Profile."),
+        .init(chapter: .profile, tab: .profile, spot: .feedback, title: "Got something to say?", body: "Tap Send feedback."),
+        .init(chapter: .profile, tab: .profile, page: .feedback, spot: .back, title: "We read every message",
+              body: "Write to us here any time. Tap the arrow to go back.", move: .thumbsup),
+        .init(chapter: .profile, tab: .profile, spot: .tab(.home), title: "Last stop", body: "Tap Shop and watch me go."),
+        .init(chapter: .finish, tab: .home, spot: .button, title: "That's the tour. Shoes ready?",
+              body: "I live up here on Party, Shop and Vault. Tap me to chat.", move: .peace),
     ]
 }
 
@@ -38,6 +94,18 @@ struct TourStep: Equatable {
 final class Walkthrough {
     /// The step on screen, or nil while the tour is closed.
     private(set) var index: Int?
+    /// The lit button was pressed.
+    private(set) var done = false
+    /// The bunny has jumped into its button at the end.
+    private(set) var landed = false
+    /// The tour just went on by itself. A tap on Next at that moment was meant for the step before.
+    private(set) var settling = false
+    /// Goes up when the tour is started again from Profile, so every section opens on its first page.
+    private(set) var runs = 0
+    /// Where the lit button is on the screen.
+    private(set) var places: [TourSpot: CGRect] = [:]
+    /// A pass is in Vault, so the tour can open it.
+    var hasPass = false
     private var seen: Bool
     private let remember: () -> Void
 
@@ -57,162 +125,88 @@ final class Walkthrough {
     var isLast: Bool { index == TourStep.all.count - 1 }
     /// True until this account has finished or skipped the tour on this phone.
     var due: Bool { !seen && !active }
+    /// The section and the page behind the tour, or nil while the tour is closed.
+    var section: AppTab? { step?.tab }
+    var page: TourPage? { step?.page }
+    /// Partner's Swipe (0) or Community (1) while the tour is there.
+    var partnerSection: Int? {
+        guard let step, step.tab == .partner else { return nil }
+        return step.spot == .swipe || (step.spot == .community && !done) ? 0 : 1
+    }
+    /// One bunny at a time: the Rave Bunny button is away until the bunny has landed in it.
+    var buttonShown: Bool { !active || landed }
 
-    func start() { index = 0 }
+    func start(again: Bool = false) {
+        if again { runs += 1 }
+        go(0)
+    }
 
     func next() {
-        guard let i = index else { return }
-        if i < TourStep.all.count - 1 { index = i + 1 } else { finish() }
+        guard let i = index, !settling else { return }
+        if let to = after(i) { go(to) } else { finish() }
     }
 
+    /// To the step before that is on a section's first page. Opened pages close by themselves.
     func back() {
-        guard let i = index, i > 0 else { return }
-        index = i - 1
+        guard let i = index, let to = (0..<i).last(where: { applies($0) && TourStep.all[$0].page == .root }) else { return }
+        go(to)
     }
 
-    /// Skip and Finish.
+    /// Skip and Done.
     func finish() {
         guard index != nil else { return }
-        index = nil
+        go(nil)
         seen = true
         remember()
     }
+
+    /// A real button was pressed. Only the lit one counts.
+    func pressed(_ spot: TourSpot) {
+        guard step?.spot == spot, !done else { return }
+        if spot == .button { finish() } else { done = true }
+    }
+
+    /// Goes on after a press, unless somebody already moved.
+    func moveOn(from i: Int) { if index == i, done { next(); settling = active } }
+
+    /// The bunny has arrived, so Next means this step.
+    func settle() { settling = false }
+
+    /// The lit button is not on this page: on to the next step that can be reached without it.
+    func skipMissing(from i: Int) {
+        guard index == i, let page, let to = ((i + 1)..<TourStep.all.count).first(where: {
+            applies($0) && [.root, page].contains(TourStep.all[$0].page)
+        }) else { return }
+        go(to)
+    }
+
+    func land() { if isLast { landed = true } }
+
+    func place(_ spot: TourSpot, _ frame: CGRect) { if places[spot] != frame { places[spot] = frame } }
+
+    private func applies(_ i: Int) -> Bool { TourStep.all[i].withPass.map { $0 == hasPass } ?? true }
+    private func after(_ i: Int) -> Int? { ((i + 1)..<TourStep.all.count).first(where: applies) }
+    private func go(_ i: Int?) { index = i; done = false; landed = false; settling = false; places = [:] }
 }
 
-struct WalkthroughOverlay: View {
-    let tour: Walkthrough
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+// MARK: - Tagging the real buttons
 
-    var body: some View {
-        GeometryReader { geo in
-            if let index = tour.index {
-                let step = TourStep.all[index]
-                let spot = spot(step, in: geo.size)
-                ZStack {
-                    scrim(spot)
-                    TourCard(tour: tour, index: index)
-                        .frame(maxWidth: 440)
-                        .padding(.horizontal, RvSpace.gutter)
-                        .padding(.top, step.spot == .planner ? RvSpace.s + RvSpace.touch + RvSpace.xl : RvSpace.l)
-                        .padding(.bottom, step.spot == .tab ? RvTabBar.inset + RvSpace.l : RvSpace.l)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(step.spot))
-                }
-                .transition(.opacity)
-                .animation(reduceMotion ? nil : RvMotion.easeOut, value: index)
-            }
-        }
-        .animation(reduceMotion ? nil : RvMotion.easeOut, value: tour.active)
-        .sensoryFeedback(.selection, trigger: tour.index)
-    }
-
-    private func alignment(_ spot: TourStep.Spot) -> Alignment {
-        switch spot {
-        case .none: .center
-        case .tab: .bottom
-        case .planner: .top
-        }
-    }
-
-    /// The lit area, from the same measurements as RvTabBar and PlannerHost.
-    private func spot(_ step: TourStep, in size: CGSize) -> CGRect? {
-        switch step.spot {
-        case .none: return nil
-        case .tab:
-            let inner = RvSpace.gutter + RvSpace.s
-            let slot = (size.width - inner * 2) / CGFloat(AppTab.allCases.count)
-            return CGRect(x: inner + slot * CGFloat(step.tab.rawValue), y: size.height - RvTabBar.inset + RvSpace.s,
-                          width: slot, height: RvTabBar.height - RvSpace.s * 2)
-        case .planner:
-            let side = RvSpace.touch + RvSpace.l
-            return CGRect(x: size.width - RvSpace.gutter - RvSpace.touch / 2 - side / 2, y: RvSpace.s + RvSpace.touch / 2 - side / 2,
-                          width: side, height: side)
-        }
-    }
-
-    private func scrim(_ spot: CGRect?) -> some View {
-        ZStack {
-            Color.black.opacity(0.72)
-                .ignoresSafeArea()
-                .overlay {
-                    if let spot {
-                        Capsule().frame(width: spot.width, height: spot.height)
-                            .position(x: spot.midX, y: spot.midY)
-                            .blendMode(.destinationOut)
-                    }
-                }
-                .compositingGroup()
-                // Every touch stops here, so the page behind never moves.
-                .contentShape(Rectangle())
-                .onTapGesture { }
-            if let spot {
-                Capsule().strokeBorder(Rv.buttonRed, lineWidth: 2)
-                    .contentShape(Capsule())
-                    .onTapGesture { tour.next() }
-                    .frame(width: spot.width, height: spot.height)
-                    .position(x: spot.midX, y: spot.midY)
-            }
-        }
-        .accessibilityHidden(true)
-    }
+extension View {
+    /// Tells the tour where this button is, while the tour is about it.
+    func tourSpot(_ spot: TourSpot?) -> some View { modifier(TourSpotTag(spot: spot)) }
 }
 
-private struct TourCard: View {
-    let tour: Walkthrough
-    let index: Int
-    @AccessibilityFocusState private var focused: Bool
-    @Environment(\.dynamicTypeSize) private var textSize
+private struct TourSpotTag: ViewModifier {
+    let spot: TourSpot?
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
 
-    var body: some View {
-        // Large text on a small phone: the card scrolls instead of being cut off.
-        ViewThatFits(in: .vertical) {
-            card
-            ScrollView { card }
+    func body(content: Content) -> some View {
+        content.background {
+            // New for every step, so it always reports its place. No onDisappear: iOS also calls that while a section opens.
+            if let spot, let tour, tour.step?.spot == spot {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tour.place(spot, $0) }
+            }
         }
-        .background(Rv.surface, in: shape)
-        .overlay(shape.strokeBorder(Rv.hairline12, lineWidth: 1))
-        .clipShape(shape)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-        .onChange(of: index, initial: true) { _, _ in focused = true }
-    }
-
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: RvRadius.card, style: .continuous) }
-
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("\(index + 1) of \(TourStep.all.count)").rvStyle(RvType.monoS).foregroundStyle(Rv.textMuted)
-                    .accessibilityLabel("Step \(index + 1) of \(TourStep.all.count)")
-                Spacer()
-                if !tour.isLast {
-                    TextAction("Skip", color: Rv.textMuted) { tour.finish() }.accessibilityLabel("Skip the tour")
-                }
-            }
-            .frame(minHeight: RvSpace.touch)
-            VStack(alignment: .leading, spacing: RvSpace.s) {
-                Text(TourStep.all[index].title).rvStyle(RvType.displayM).foregroundStyle(Rv.text)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($focused)
-                Text(TourStep.all[index].body).rvStyle(RvType.body).foregroundStyle(Rv.textMuted)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 6) {
-                ForEach(TourStep.all.indices, id: \.self) { i in
-                    Capsule().fill(i == index ? Rv.buttonRed : Rv.hairline14).frame(width: i == index ? 20 : 6, height: 6)
-                }
-            }
-            .accessibilityHidden(true)
-            .padding(.top, RvSpace.l)
-            // Side by side, or one under the other when the text is very large.
-            let buttons = textSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: RvSpace.s)) : AnyLayout(HStackLayout(spacing: RvSpace.m))
-            buttons {
-                if !tour.isFirst { RvButton("Back", variant: .outline) { tour.back() } }
-                RvButton(tour.isLast ? "Finish" : "Next") { tour.next() }
-            }
-            .padding(.top, RvSpace.l)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(RvSpace.cardInner)
     }
 }

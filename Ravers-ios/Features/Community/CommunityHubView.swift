@@ -59,7 +59,7 @@ struct CommunityHubView: View {
                     CommunityHeader("Community", city: city ?? "All cities", onCity: { showCityPicker = true }, onBack: { dismiss() })
                 }
                 promise
-                if let onOfflineGroups { SquadsEntryCard(action: onOfflineGroups) }
+                if let onOfflineGroups { SquadsEntryCard(action: onOfflineGroups).tourSpot(.offline) }
                 features
                 board
                 RvShareCard()

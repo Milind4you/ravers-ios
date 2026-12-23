@@ -194,7 +194,7 @@ struct DoorPassScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                CircleIconButton("xmark", label: "Close pass", action: onClose)
+                CircleIconButton("xmark", label: "Close pass", action: onClose).tourSpot(.closeQr)
                 Spacer()
                 if !tickets.isEmpty {
                     Text("Pass \(index + 1) of \(tickets.count)").rvStyle(RvType.label).foregroundStyle(Rv.textMuted)

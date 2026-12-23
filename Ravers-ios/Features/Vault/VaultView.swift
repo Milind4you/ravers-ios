@@ -3,6 +3,7 @@ import SwiftUI
 /// Vault tab root (Android features/vault/VaultView.kt): HOLDING / PASSES / ORDERS, plus TOKENS when the
 /// Rave Tokens wallet is on. Pushed from other screens it shows a back bar instead of the tab header.
 struct VaultView: View {
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
     @Environment(VaultStore.self) private var vault
     @Environment(WalletStore.self) private var wallet
     @Environment(\.dismiss) private var dismiss
@@ -89,6 +90,9 @@ struct VaultView: View {
         .background(Rv.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .tabBarRoot()
+        .onChange(of: tour?.page) { _, page in
+            if page == .qr { if qrTicketID == nil { qrTicketID = vault.tickets.first?.id } } else if !pushed { qrTicketID = nil }
+        }
         .task {
             await vault.load()
             if await GatewayCheckout.confirmPending() { await vault.load(); await wallet.refresh() }
@@ -113,7 +117,8 @@ struct VaultView: View {
             Text("\(item.product.name)\(item.size.map { " · size \($0)" } ?? "") will be taken out of your cart.")
         }
         .fullScreenCover(isPresented: Binding(get: { qrTicketID != nil }, set: { if !$0 { qrTicketID = nil } })) {
-            DoorPassScreen(tickets: vault.tickets, selectedID: qrTicketID ?? "", onClose: { qrTicketID = nil })
+            DoorPassScreen(tickets: vault.tickets, selectedID: qrTicketID ?? "", onClose: { qrTicketID = nil; tour?.pressed(.closeQr) })
+                .overlay { if let tour { WalkthroughOverlay(tour: tour, onPass: true) } }
         }
         .fullScreenCover(item: $checkout) { selection in
             CheckoutFlowView(
@@ -174,13 +179,14 @@ struct VaultView: View {
             case .error:
                 RvErrorState(message: "Check your connection and try again.", title: "Couldn't load your passes") { reload() }
             case .empty:
-                PassesEmptyState { jumpToTab?(.party) }
+                PassesEmptyState { jumpToTab?(.party) }.tourSpot(.noPass)
             case .content:
                 if vault.isShowingSavedTickets && !vault.isLoading {
                     RvBanner(message: "Showing saved bookings. Refreshing when connected.", actionTitle: "Retry") { reload() }
                 }
                 ForEach(vault.tickets) { ticket in
-                    PassStub(ticket: ticket, onShowQr: { qrTicketID = ticket.id },
+                    PassStub(ticket: ticket, onShowQr: { qrTicketID = ticket.id; tour?.pressed(.qr) },
+                             cardSpot: ticket.id == vault.tickets.first?.id && tour?.section == .vault ? .qr : nil,
                              kicks: wallet.kicks(for: ticket.event.id),
                              onPayKicks: { showPayKicks = true }, onLoadKicks: { showLoadKicks = true })
                 }
@@ -416,6 +422,7 @@ private struct PassesEmptyState: View {
 private struct PassStub: View {
     let ticket: Ticket
     let onShowQr: () -> Void
+    var cardSpot: TourSpot?
     /// Null unless the wallet is visible and this pass's event is an open wallet event.
     var kicks: EventKicks? = nil
     var onPayKicks: () -> Void = {}
@@ -434,6 +441,7 @@ private struct PassStub: View {
                 statusLabel: status.isEmpty ? nil : status,
                 onClick: onShowQr
             )
+            .tourSpot(cardSpot)
             if ticket.grantsEventChat {
                 NavigationLink { EventChatView(event: ticket.event) } label: {
                     HStack(spacing: RvSpace.xs) {

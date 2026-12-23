@@ -1,8 +1,8 @@
 import SwiftUI
 
-// Organizer (admins and super admins), matching Android features/organizer/OrganizerView.kt: super admins see
-// the party pages (Create / Edit) and every party's total first, then the parties with their takings. An admin
-// with exactly one party opens straight into it. Polls every 5 s while on screen, plus pull to refresh.
+// Organizer tools (everyone who runs parties), matching Android features/organizer/OrganizerView.kt: the party pages
+// the caller may edit (Create / Edit), then the parties with their takings. A super admin sees every party; what is
+// about all of RAVERS.IN lives in Organizers (OrganizersView). An admin with exactly one party opens straight into it. Polls every 5 s while on screen, plus pull to refresh.
 
 /// How often the overview refreshes while an Organizer screen is visible.
 private let organizerPollSeconds: Double = 5
@@ -68,7 +68,7 @@ struct OrganizerView: View {
     @Environment(OrganizerStore.self) private var store
     @State private var editor = PartyEditorStore()
     @State private var editing: EditTarget?
-    @State private var alerts = PaymentAlertsStore()
+    @State private var deletion = PartyDeletion()
 
     struct EditTarget: Identifiable, Hashable { let id: String; let isNew: Bool }
 
@@ -95,31 +95,29 @@ struct OrganizerView: View {
                 // A pass holder's first save makes them the party's admin and uses the pass.
                 .onDisappear { Task { await store.refresh(); await loadPages() } }
         }
+        .orgConfirmDialog(deletion.prompt != nil, title: deletion.prompt?.title ?? "", message: deletion.prompt?.message,
+                          confirmTitle: deletion.prompt?.confirmTitle ?? "", dismissTitle: "Keep party", loading: deletion.busy,
+                          onConfirm: deleteParty, onDismiss: { deletion.dismiss() })
         .onAppear { Task { await loadPages() } }
         .onChange(of: store.role) { _, _ in Task { await loadPages() } }
+    }
+
+    private func deleteParty() {
+        Task {
+            _ = await deletion.confirm(cancel: { await editor.setStatus($0, "cancelled") }, delete: { await editor.tryDelete($0) })
+            await store.refresh()
+            _ = try? await PartyRepository.fetch()
+        }
     }
 
     private func loadPages() async {
         guard store.role.isOrganizer else { return }
         await editor.loadPages()
-        if store.role == .superAdmin {
-            await alerts.refresh()
-            await store.refreshPasses()
-        }
     }
 
     @ViewBuilder private var rows: some View {
-        if store.role == .superAdmin {
-            PaymentAlertsCard(store: alerts)
-            HostPartyRequestsEntry()
-        }
         if store.role == .superAdmin || store.canCreateParty || !store.editablePages(editor.pages).isEmpty {
             partyPages
-        }
-        if store.role == .superAdmin {
-            PartyPassesSection()
-            HiddenPostsSection()
-            grandTotal
         }
         if store.parties.isEmpty {
             RvEmptyState(symbol: "party.popper", title: "No parties yet",
@@ -160,26 +158,18 @@ struct OrganizerView: View {
             RvLoader(barWidth: 3, height: 20).frame(maxWidth: .infinity).padding(RvSpace.l)
         }
         ForEach(store.editablePages(editor.pages)) { page in
-            Button { editing = EditTarget(id: page.id, isNew: false) } label: { PageCard(page: page) }
-                .buttonStyle(RvPressStyle(scale: 0.98))
-                .accessibilityHint("Edit this party")
+            PageCard(page: page, onEdit: { editing = EditTarget(id: page.id, isNew: false) },
+                     onDelete: store.role == .superAdmin ? {
+                         deletion.ask(id: page.id, name: page.name,
+                                      hasPaidPasses: (store.parties.first { $0.eventRef == page.id }?.expected ?? 0) > 0)
+                     } : nil)
         }
     }
 
-    private var grandTotal: some View {
-        RvCard {
-            Eyebrow("All parties")
-            OrgTokenAmount(amount: store.parties.reduce(0) { $0 + $1.total }, numberStyle: RvType.displayL)
-                .padding(.top, RvSpace.s)
-            Text(plural(store.parties.count, "party", "parties")).rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
-                .padding(.top, RvSpace.xs)
-        }
-        .accessibilityElement(children: .combine)
-    }
 }
 
 /// Super admin: give an organizer a one-time pass to create one party, and see every pass.
-private struct PartyPassesSection: View {
+struct PartyPassesSection: View {
     @Environment(OrganizerStore.self) private var store
     @State private var email = ""
     @State private var message: String?
@@ -248,9 +238,27 @@ private struct PartyPassesSection: View {
 
 private struct PageCard: View {
     let page: PartyPage
+    let onEdit: () -> Void
+    /// Super admins only. Inside the card, so it is clear which party it deletes.
+    let onDelete: (() -> Void)?
+
     var body: some View {
+        // The card opens the editor; Delete sits on top of its bottom edge as its own button.
+        Button(action: onEdit) { card }
+            .buttonStyle(RvPressStyle(scale: 0.98))
+            .accessibilityHint("Edit this party")
+            .overlay(alignment: .bottomLeading) {
+                if let onDelete {
+                    TextAction("Delete party", color: Rv.redText, action: onDelete)
+                        .accessibilityLabel("Delete \(page.name)")
+                        .padding(.leading, RvSpace.l).padding(.bottom, RvSpace.s)
+                }
+            }
+    }
+
+    private var card: some View {
         RvCard {
-            HStack(spacing: RvSpace.m) {
+            HStack(alignment: onDelete == nil ? .center : .top, spacing: RvSpace.m) {
                 VStack(alignment: .leading, spacing: RvSpace.xs) {
                     if let d = page.startsAt { Eyebrow(Fmt.dateBadge(d)) }
                     Text(page.name).rvStyle(RvType.titleM).foregroundStyle(Rv.text).lineLimit(2).multilineTextAlignment(.leading)
@@ -266,6 +274,7 @@ private struct PageCard: View {
                         .frame(minHeight: 32).padding(.horizontal, RvSpace.xs)
                 }
             }
+            if onDelete != nil { Color.clear.frame(height: RvSpace.touch - RvSpace.s) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -296,7 +305,7 @@ private struct PartyCard: View {
 
 // MARK: - One party
 
-/// One party: header, TAKE PAYMENT, party total, the team ranked by takings, and super admin controls.
+/// One party: header, TAKE PAYMENT, party total, the team ranked by takings, and what the caller may change.
 struct OrganizerPartyView: View {
     let eid: Int
     @Environment(OrganizerStore.self) private var store
@@ -310,8 +319,8 @@ struct OrganizerPartyView: View {
     @State private var checkingIn = false
     @State private var editor = PartyEditorStore()
     @State private var editingPage = false
-    /// The organizer who hosted this party through Host a Party (not counted as a payment receiver).
-    @State private var organizerID: String?
+    /// Why a "Can edit party" switch went back.
+    @State private var editProblem: String?
 
     private var party: PartyTotals? { store.parties.first { $0.eid == eid } }
 
@@ -337,10 +346,6 @@ struct OrganizerPartyView: View {
             }
         }
         .task { await editor.loadPages() }
-        .task(id: party?.eventRef) {
-            guard let ref = party?.eventRef else { return }
-            organizerID = await HostPartyService.organizerID(forParty: ref, me: store.userID, superAdmin: store.role == .superAdmin)
-        }
         .orgConfirmDialog(removing != nil, title: "Remove payment receiver?",
                           message: removing.map { "\($0.label) will no longer be able to take payments at \(party?.name ?? "this party")." },
                           confirmTitle: "Remove", loading: busy,
@@ -366,14 +371,16 @@ struct OrganizerPartyView: View {
                 }
             }
         }
-        NavigationLink {
-            PartySalesView(eid: eid, partyName: party.name, startsAt: party.startsAt.flatMap(PartyRow.date)).hidesLivePayBar()
-        } label: {
-            RvFeatureRow(symbol: "ticket", title: "Ticket sales", body: "Tickets by day, by pass and the latest orders", opens: true)
-        }
-        .buttonStyle(RvPressStyle(scale: 0.98))
-        if editor.rows[party.eventRef] != nil {
-            RvButton("Edit party page", symbol: "pencil", height: 48) { editingPage = true }
+        if store.role.canEdit(party) {
+            NavigationLink {
+                PartySalesView(eid: eid, partyName: party.name, startsAt: party.startsAt.flatMap(PartyRow.date)).hidesLivePayBar()
+            } label: {
+                RvFeatureRow(symbol: "ticket", title: "Ticket sales", body: "Tickets by day, by pass and the latest orders", opens: true)
+            }
+            .buttonStyle(RvPressStyle(scale: 0.98))
+            if editor.rows[party.eventRef] != nil {
+                RvButton("Edit party page", symbol: "pencil", height: 48) { editingPage = true }
+            }
         }
         RvCard {
             Eyebrow("Party total")
@@ -391,8 +398,9 @@ struct OrganizerPartyView: View {
                 .rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted)
         }
         .accessibilityElement(children: .combine)
-        // The organizer who hosted the party doesn't count toward the 4.
-        let receivers = party.admins.filter { $0.isPartyAdmin && $0.userId.lowercased() != organizerID }.count
+        let manage = store.role.canManageTeam(party)
+        // The organizer doesn't count toward the 4.
+        let receivers = party.admins.filter { $0.isPartyAdmin && !$0.isOrganizer }.count
         let full = receivers >= OrganizerStore.maxReceivers
         HStack(spacing: RvSpace.s) {
             SectionHeader("Payment receivers")
@@ -406,22 +414,27 @@ struct OrganizerPartyView: View {
             RvCard(padding: 0) {
                 ForEach(Array(party.admins.enumerated()), id: \.element.id) { i, admin in
                     if i > 0 { RvDivider() }
-                    AdminRow(rank: i + 1, admin: admin, you: admin.userId.lowercased() == store.userID,
-                             organizer: admin.userId.lowercased() == organizerID,
-                             onRemove: store.canManageAdmins && admin.isPartyAdmin && admin.email?.isEmpty == false
-                                 && admin.userId.lowercased() != store.userID
+                    let you = admin.userId.lowercased() == store.userID
+                    AdminRow(rank: i + 1, admin: admin, you: you,
+                             edit: EditControl(admin, manage: manage),
+                             canEdit: Binding(get: { store.canEditShown(eid: eid, admin) }, set: { setCanEdit(admin, $0) }),
+                             savingEdit: store.savingEdit(eid: eid, userID: admin.userId),
+                             onRemove: canRemoveAdmin(admin, manage: manage, you: you, superAdmin: store.role == .superAdmin)
                                  ? { removing = admin } : nil)
                 }
                 .padding(.horizontal, RvSpace.l).padding(.vertical, RvSpace.xs)
             }
         }
-        if store.canManageAdmins {
+        if let editProblem {
+            Text(editProblem).rvStyle(RvType.bodyS).foregroundStyle(Rv.redText).accessibilityAddTraits(.updatesFrequently)
+        }
+        if manage {
             VStack(alignment: .leading, spacing: RvSpace.m) {
                 SectionHeader("Add a payment receiver")
                 OrgField(label: "Email", text: $email, placeholder: "name@example.com", keyboard: .emailAddress,
                          enabled: !busy && !full,
                          hint: full ? "This party has \(OrganizerStore.maxReceivers) payment receivers, the most allowed. Remove one to add someone else."
-                                    : "They need a RAVERS account with this email.")
+                                    : "They need a RAVERS account with this email. They can check in guests and take payments. Turn on Can edit party to let them change it too.")
                     .onChange(of: email) { _, _ in message = nil }
                 RvButton("Add receiver", enabled: !full && !email.trimmingCharacters(in: .whitespaces).isEmpty,
                          loading: busy && removing == nil, symbol: "person.badge.plus", height: 48) {
@@ -433,6 +446,11 @@ struct OrganizerPartyView: View {
             Text(message).rvStyle(RvType.bodyS).foregroundStyle(messageIsError ? Rv.redText : Rv.success)
                 .accessibilityAddTraits(.updatesFrequently)
         }
+    }
+
+    private func setCanEdit(_ admin: AdminTotal, _ on: Bool) {
+        editProblem = nil
+        Task { editProblem = await store.setCanEdit(eid: eid, userID: admin.userId, on: on) }
     }
 
     private func setAdmin(_ address: String, add: Bool, onDone: @escaping () -> Void = {}) {
@@ -455,7 +473,9 @@ private struct AdminRow: View {
     let rank: Int
     let admin: AdminTotal
     let you: Bool
-    var organizer = false
+    let edit: EditControl
+    @Binding var canEdit: Bool
+    let savingEdit: Bool
     let onRemove: (() -> Void)?
 
     private var former: Bool { !admin.isPartyAdmin && !you }
@@ -466,6 +486,20 @@ private struct AdminRow: View {
     private var entries: String { admin.checkedIn == 1 ? "1 entry" : "\(admin.checkedIn) entries" }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: RvSpace.s) {
+            who
+            if edit == .toggle {
+                Toggle(isOn: $canEdit) { Text("Can edit party").rvStyle(RvType.bodyS).foregroundStyle(Rv.textMuted) }
+                    .tint(Rv.red)
+                    .disabled(savingEdit)
+                    .frame(minHeight: RvSpace.touch)
+                    .accessibilityLabel("\(admin.label) can edit party")
+            }
+        }
+        .padding(.vertical, RvSpace.m)
+    }
+
+    private var who: some View {
         HStack(spacing: RvSpace.m) {
             HStack(spacing: RvSpace.m) {
                 Text(String(format: "%02d", rank)).rvStyle(RvType.mono).foregroundStyle(Rv.textDim)
@@ -473,7 +507,8 @@ private struct AdminRow: View {
                     HStack(spacing: RvSpace.s) {
                         Text(admin.label).rvStyle(RvType.titleS).foregroundStyle(Rv.text).lineLimit(1)
                         if you { RvChip("You") }
-                        if organizer { RvChip("Organizer", color: Rv.textMuted) }
+                        if admin.isOrganizer { RvChip("Organizer", color: Rv.textMuted) }
+                        if edit == .tag { RvChip("Can edit", color: Rv.textMuted) }
                         if former { RvChip("Former", color: Rv.textMuted) }
                     }
                     Text([entries, payments, last].compactMap { $0 }.joined(separator: " · "))
@@ -483,12 +518,11 @@ private struct AdminRow: View {
                 OrgTokenAmount(amount: admin.total)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([ "Number \(rank)", admin.label, you ? "you" : nil, former ? "former admin" : nil,
+            .accessibilityLabel([ "Number \(rank)", admin.label, you ? "you" : nil, admin.isOrganizer ? "organizer" : nil, edit == .tag ? "can edit" : nil, former ? "former admin" : nil,
                                   OrgTokens.label(admin.total), payments, "let in \(entries)", last ].compactMap { $0 }.joined(separator: ", "))
             if let onRemove {
                 CircleIconButton("trash", label: "Remove \(admin.label)", size: 32, iconSize: 16, action: onRemove)
             }
         }
-        .padding(.vertical, RvSpace.m)
     }
 }

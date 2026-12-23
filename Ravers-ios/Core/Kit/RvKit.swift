@@ -396,8 +396,10 @@ struct CircleIconButton: View {
 struct RvBackButton: View {
     var overImage = false
     let action: () -> Void
+    @Environment(Walkthrough.self) private var tour: Walkthrough?
     var body: some View {
-        CircleIconButton("arrow.left", label: "Back", background: overImage ? .black.opacity(0.45) : .clear, action: action)
+        CircleIconButton("arrow.left", label: "Back", background: overImage ? .black.opacity(0.45) : .clear) { tour?.pressed(.back); action() }
+            .tourSpot(.back)
     }
 }
 
@@ -906,6 +908,8 @@ struct RvBanner: View {
 struct RvSegmented: View {
     let options: [String]
     @Binding var selected: Int
+    /// What the app tour calls each segment, where it has something to say about one.
+    var spots: [Int: TourSpot] = [:]
     @Namespace private var ns
 
     var body: some View {
@@ -932,6 +936,7 @@ struct RvSegmented: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .tourSpot(spots[i])
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
             }
         }
@@ -1000,6 +1005,8 @@ struct RvProductCard<Photo: View>: View {
     var tag: String? = nil
     var isSaved: Bool? = nil
     var onToggleSave: (() -> Void)? = nil
+    /// The app tour is about this heart.
+    var heartSpot: TourSpot? = nil
     let onOpen: () -> Void
     @ViewBuilder let photo: () -> Photo
 
@@ -1043,6 +1050,7 @@ struct RvProductCard<Photo: View>: View {
                         .foregroundStyle(Rv.text)
                         .frame(width: 36, height: 36).background(Circle().fill(.black.opacity(0.6)))
                         .frame(width: 48, height: 48).contentShape(Rectangle())
+                        .tourSpot(heartSpot)
                 }
                 .buttonStyle(RvPressStyle(scale: 0.94))
                 .accessibilityLabel(isSaved ? "Remove \(name) from wishlist" : "Add \(name) to wishlist")

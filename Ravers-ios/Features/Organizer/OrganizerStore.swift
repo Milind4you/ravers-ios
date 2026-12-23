@@ -14,7 +14,7 @@ enum WalletRole: String {
 struct OrganizerOverview: Decodable {
     let ok: Bool
     let role: String?
-    let parties: [PartyTotals]?
+    var parties: [PartyTotals]?
     let code: String?
     /// The caller holds an unused party pass (202611260018): they may create one party.
     let hasPartyPass: Bool
@@ -75,12 +75,15 @@ struct PartyTotals: Decodable, Identifiable, Hashable {
     /// People checked in at the door so far; people on paid passes (202611260022).
     let admitted: Int
     let expected: Int
-    let admins: [AdminTotal]
+    var admins: [AdminTotal]
+    /// The caller may edit this party and see its sales, and may change its team (202612230038).
+    let canEdit: Bool
+    let canManage: Bool
     var id: Int { eid }
 
     enum CodingKeys: String, CodingKey {
         case eid, name, status, total, admins, admitted, expected
-        case eventRef = "event_ref", startsAt = "starts_at"
+        case eventRef = "event_ref", startsAt = "starts_at", canEdit = "can_edit", canManage = "can_manage"
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -93,6 +96,8 @@ struct PartyTotals: Decodable, Identifiable, Hashable {
         admitted = try c.decodeIfPresent(Int.self, forKey: .admitted) ?? 0
         expected = try c.decodeIfPresent(Int.self, forKey: .expected) ?? 0
         admins = try c.decodeIfPresent([AdminTotal].self, forKey: .admins) ?? []
+        canEdit = try c.decodeIfPresent(Bool.self, forKey: .canEdit) ?? false
+        canManage = try c.decodeIfPresent(Bool.self, forKey: .canManage) ?? false
     }
 }
 
@@ -107,6 +112,9 @@ struct AdminTotal: Decodable, Identifiable, Hashable {
     /// People this admin let in at the door, and passes they scanned.
     let checkedIn: Int
     let checkIns: Int
+    /// They may edit the party. Always true for the organizer: who asked to host it or created it.
+    var canEdit: Bool
+    let isOrganizer: Bool
     var id: String { userId }
 
     /// The admin's name, else their email, else "Deleted account".
@@ -119,7 +127,7 @@ struct AdminTotal: Decodable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case email, name, total, receipts
         case userId = "user_id", lastAt = "last_at", isPartyAdmin = "is_party_admin"
-        case checkedIn = "checked_in", checkIns = "check_ins"
+        case checkedIn = "checked_in", checkIns = "check_ins", canEdit = "can_edit", isOrganizer = "is_organizer"
     }
     init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -132,6 +140,8 @@ struct AdminTotal: Decodable, Identifiable, Hashable {
         isPartyAdmin = try c.decodeIfPresent(Bool.self, forKey: .isPartyAdmin) ?? false
         checkedIn = try c.decodeIfPresent(Int.self, forKey: .checkedIn) ?? 0
         checkIns = try c.decodeIfPresent(Int.self, forKey: .checkIns) ?? 0
+        canEdit = try c.decodeIfPresent(Bool.self, forKey: .canEdit) ?? false
+        isOrganizer = try c.decodeIfPresent(Bool.self, forKey: .isOrganizer) ?? false
     }
 }
 
@@ -167,21 +177,32 @@ final class OrganizerStore {
     /// The server allows at most this many payment receivers (team admins) per party.
     static let maxReceivers = 4
 
+    private let loadOverview: () async throws -> OrganizerOverview
+    private let sendCanEdit: (Int, String, Bool) async throws -> RPCReply
+
+    init(loadOverview: @escaping () async throws -> OrganizerOverview = {
+             try await SupabaseManager.shared.makeClient().rpc("organizer_overview").execute().value
+         },
+         sendCanEdit: @escaping (Int, String, Bool) async throws -> RPCReply = { eid, user, on in
+             struct Params: Encodable { let p_eid: Int; let p_user: String; let p_can_edit: Bool }
+             return try await SupabaseManager.shared.makeClient()
+                 .rpc("party_member_edit_set", params: Params(p_eid: eid, p_user: user, p_can_edit: on)).execute().value
+         }) {
+        self.loadOverview = loadOverview
+        self.sendCanEdit = sendCanEdit
+    }
+
     var parties: [PartyTotals] { overview?.parties ?? [] }
-    /// Super admins, and party admins for their own party's team (the server checks the party).
-    var canManageAdmins: Bool { role.isOrganizer }
     var hasPartyPass: Bool { overview?.hasPartyPass ?? false }
     /// "Create party": super admins always, organizers while they hold an unused pass.
     var canCreateParty: Bool { role == .superAdmin || hasPartyPass }
     private(set) var passes: [PartyPassRow] = []
     private(set) var passesError: String?
 
-    /// The party pages the caller may edit: all of them for a super admin, else the parties they are admin of.
-    func editablePages(_ pages: [PartyPage]) -> [PartyPage] {
-        if role == .superAdmin { return pages }
-        let mine = Set(parties.map(\.eventRef))
-        return pages.filter { mine.contains($0.id) }
-    }
+    /// Whether the caller may edit the page of party `id`: any for a super admin, else where the server says so.
+    func canEditPage(_ id: String) -> Bool { role == .superAdmin || parties.contains { $0.eventRef == id && role.canEdit($0) } }
+
+    func editablePages(_ pages: [PartyPage]) -> [PartyPage] { pages.filter { canEditPage($0.id) } }
     var userID: String?
 
     /// `wallet_role()`: decides whether Profile shows the Organizer row.
@@ -207,8 +228,10 @@ final class OrganizerStore {
     func refresh() async {
         isLoading = true
         defer { isLoading = false }
+        let asked = editsSaved
         do {
-            let r: OrganizerOverview = try await SupabaseManager.shared.makeClient().rpc("organizer_overview").execute().value
+            let r = try await loadOverview()
+            guard asked == editsSaved else { return }
             if r.ok {
                 overview = r
                 if let raw = r.role, let parsed = WalletRole(rawValue: raw) { role = parsed }
@@ -222,6 +245,45 @@ final class OrganizerStore {
         }
     }
 
+    /// Counts saved switches: an overview asked for before the latest one is out of date.
+    private var editsSaved = 0
+    /// Switches being saved: the new value shows until the server answers, whatever a refresh brings.
+    private var editsSaving: [String: Bool] = [:]
+    private func editKey(_ eid: Int, _ userID: String) -> String { "\(eid):\(userID.lowercased())" }
+
+    /// Whether the switch of `admin` at party `eid` shows as on.
+    func canEditShown(eid: Int, _ admin: AdminTotal) -> Bool { editsSaving[editKey(eid, admin.userId)] ?? admin.canEdit }
+    func savingEdit(eid: Int, userID: String) -> Bool { editsSaving[editKey(eid, userID)] != nil }
+
+    /// Lets a team member edit party `eid`, or stops them. Nil when done, else a message; the switch is then back
+    /// where it was. A tap while the same switch is saving does nothing.
+    func setCanEdit(eid: Int, userID: String, on: Bool) async -> String? {
+        let key = editKey(eid, userID)
+        guard editsSaving[key] == nil else { return nil }
+        editsSaving[key] = on
+        defer { editsSaving[key] = nil }
+        do {
+            let r = try await sendCanEdit(eid, userID, on)
+            if r.ok {
+                editsSaved += 1
+                if let p = overview?.parties?.firstIndex(where: { $0.eid == eid }),
+                   let a = overview?.parties?[p].admins.firstIndex(where: { $0.userId.lowercased() == userID.lowercased() }) {
+                    overview?.parties?[p].admins[a].canEdit = on
+                }
+            }
+            await refresh()
+            if r.ok { return nil }
+            switch r.code {
+            case "NOT_ADMIN": return "Only the organizer or a RAVERS.IN super admin can choose who edits this party."
+            case "NOT_FOUND": return "That person isn't on the team any more."
+            case "BAD_REQUEST": return "The organizer can always edit their party."
+            default: return OrganizerMessages.forCode(r.code)
+            }
+        } catch {
+            return "Couldn't save. Check your connection and try again."
+        }
+    }
+
     /// Adds or removes the account with `email` as an admin of party `eid`. Nil when done, else a message.
     func setAdmin(eid: Int, email: String, add: Bool) async -> String? {
         let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -232,7 +294,7 @@ final class OrganizerStore {
                 .rpc("party_admin_set", params: Params(p_eid: eid, p_email: address, p_add: add)).execute().value
             if r.ok { await refresh(); return nil }
             switch r.code {
-            case "NOT_ADMIN": return "Only this party's admins can change its payment receivers."
+            case "NOT_ADMIN": return "Only the organizer or a RAVERS.IN super admin can change this team."
             case "BAD_REQUEST": return "Check the email and try again."
             case "TOO_MANY_RECEIVERS": return "A party can have up to \(Self.maxReceivers) payment receivers. Remove one before adding another."
             default: return OrganizerMessages.forCode(r.code)
@@ -240,6 +302,16 @@ final class OrganizerStore {
         } catch {
             return "Couldn't save. Check your connection and try again."
         }
+    }
+
+    func access(of userID: String) -> OrganizerAccess { OrganizerAccess(parties: parties, passes: passes, userID: userID) }
+
+    /// Takes the account off the team of every party and takes back a party pass they haven't used. Their parties
+    /// and takings stay. Nil when done, else a message (whatever was already removed stays removed).
+    func removeOrganizer(_ userID: String) async -> String? {
+        await access(of: userID).remove(
+            leave: { await self.setAdmin(eid: $0.eid, email: $0.email, add: false) },
+            takeBackPass: { await self.setPass(email: $0, enabled: false) })
     }
 
     /// `party_passes_list()` (super admins only).

@@ -6,6 +6,8 @@ enum ProfileRoute: Hashable {
     case editProfile, hostRave, djApply, helpSupport, accountSettings, organizer, wallet, till, findParty
     /// Super admins: the Host a Party review queue and every organizer with their takings.
     case partyRequests, organizers
+    /// Everyone: tell the team something. Super admins: what people said.
+    case feedback, feedbackInbox
 }
 
 /// Profile tab, matching Android features/profile/ProfileView.kt.
@@ -23,6 +25,7 @@ struct ProfileView: View {
     @State private var confirmSignOut = false
     /// Super admins: Host a Party requests waiting for review (nil until loaded).
     @State private var pendingRequests: Int?
+    @State private var feedbackInbox = FeedbackInboxStore()
     private let dj = DjApplicationService.shared
 
     private var upcoming: [Ticket] {
@@ -34,6 +37,7 @@ struct ProfileView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 0) {
                     TabHeader("Profile") {
@@ -58,6 +62,15 @@ struct ProfileView: View {
             }
             // Like Android's statusBarsPadding: scrolled content stops below the status bar.
             .clipped()
+            // The app tour: Send feedback is at the bottom, so the page goes there.
+            .task(id: tour?.step?.spot == .feedback) {
+                guard tour?.step?.spot == .feedback else { return }
+                // Next opens this section and asks for the row at once, before the page has its size.
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.9)) { proxy.scrollTo("feedback", anchor: .center) }
+            }
+            }
             .background(Rv.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .tabBarRoot()
@@ -74,6 +87,8 @@ struct ProfileView: View {
                 case .findParty: PartyView()
                 case .partyRequests: HostPartyRequestsView()
                 case .organizers: OrganizersView()
+                case .feedback: SendFeedbackView()
+                case .feedbackInbox: FeedbackInboxView(store: feedbackInbox)
                 }
             }
             .sheet(item: $openTicket) { ticket in
@@ -83,6 +98,9 @@ struct ProfileView: View {
         .task { await model.load(forceRefresh: true) }
         .task { _ = try? await dj.mine() }
         .task(id: organizer.role) { await loadPendingRequests() }
+        .onChange(of: tour?.page) { _, page in
+            if page == .feedback { if path != [.feedback] { path = [.feedback] } } else if tour?.active == true { path = [] }
+        }
         .onChange(of: path) { _, now in if now.isEmpty { Task { await loadPendingRequests() } } }
         .refreshable {
             await wallet.refresh(); await organizer.refreshRole(); await model.load(forceRefresh: true)
@@ -327,7 +345,7 @@ struct ProfileView: View {
             VStack(spacing: RvSpace.m) {
                 if organizer.role.isOrganizer {
                     RvFeatureRow(symbol: "person.text.rectangle", title: "Organizer tools",
-                                 body: organizer.role == .superAdmin ? "Parties, organizer requests and earnings"
+                                 body: organizer.role == .superAdmin ? "Every party, its team and its payments"
                                      : "Take payments and see your team's totals") { path.append(.organizer) }
                 }
                 if organizer.role == .superAdmin {
@@ -335,7 +353,9 @@ struct ProfileView: View {
                                  body: pendingRequests.map { $0 == 0 ? "Nothing waiting for review" : "\($0) waiting for review" }
                                      ?? "Approve or reject Host a Party requests") { path.append(.partyRequests) }
                     RvFeatureRow(symbol: "person.2", title: "Organizers",
-                                 body: "Every organizer, their parties and Rave Tokens collected") { path.append(.organizers) }
+                                 body: "Payment alerts, earnings, party passes and everyone who hosts") { path.append(.organizers) }
+                    RvFeatureRow(symbol: "tray", title: "Feedback inbox",
+                                 body: FeedbackInboxStore.rowLine(feedbackInbox.newCount)) { path.append(.feedbackInbox) }
                 }
                 if showWallet {
                     RvFeatureRow(symbol: "circle.hexagongrid", title: "Rave Tokens",
@@ -349,10 +369,12 @@ struct ProfileView: View {
         }
     }
 
-    /// Super admins: how many Host a Party requests wait for review, for the Party requests row.
+    /// Super admins: how many Host a Party requests and new feedback messages wait, for their rows.
     private func loadPendingRequests() async {
         guard organizer.role == .superAdmin else { pendingRequests = nil; return }
+        async let inbox: Void = feedbackInbox.refresh()
         if let n = try? await HostPartyService.list(status: .pending).count { pendingRequests = n }
+        await inbox
     }
 
     // MARK: - Menu
@@ -363,7 +385,13 @@ struct ProfileView: View {
                 path.append(.helpSupport)
             }
             ProfileMenuDivider()
-            ProfileMenuRow(symbol: "sparkles", title: "App tour", subtitle: "See how everything works again") { tour?.start() }
+            ProfileMenuRow(symbol: "sparkles", title: "App tour", subtitle: "Rave Bunny shows you around again") { tour?.start(again: true) }
+            ProfileMenuDivider()
+            ProfileMenuRow(symbol: "bubble.left.and.text.bubble.right", title: "Send feedback", subtitle: "Tell us what to fix or build") {
+                path.append(.feedback)
+                tour?.pressed(.feedback)
+            }
+            .tourSpot(.feedback).id("feedback")
             ProfileMenuDivider()
             ProfileMenuRow(symbol: "rectangle.portrait.and.arrow.right", title: auth.isLoading ? "Signing out…" : "Sign out",
                            trailing: nil, enabled: !auth.isLoading) { confirmSignOut = true }

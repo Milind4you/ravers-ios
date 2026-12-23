@@ -507,20 +507,6 @@ enum HostPartyService {
         try checked(await call("host_party_organizer_totals")).organizers
     }
 
-    /// The organizer who hosted party `partyID` (lowercased user id), when it came from a Host a Party request.
-    /// They don't count toward a party's 4 payment receivers. Super admins read it from the totals; anyone else
-    /// is the organizer when one of their own published requests links to this party.
-    static func organizerID(forParty partyID: String, me: String?, superAdmin: Bool) async -> String? {
-        if superAdmin {
-            guard let all = try? await organizerTotals(),
-                  let owner = all.first(where: { $0.parties.contains { $0.partyID == partyID } }) else { return nil }
-            let flagged = owner.parties.first { $0.partyID == partyID }?.receivers.first { $0.isOrganizer }?.userID
-            return flagged ?? owner.userID.lowercased()
-        }
-        guard let me, let mine = try? await mine(), mine.contains(where: { $0.partyID == partyID }) else { return nil }
-        return me.lowercased()
-    }
-
     // MARK: Photos
 
     /// Uploads one JPEG to `<uid>/<uuid>.jpg` and returns the path.
